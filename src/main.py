@@ -22,7 +22,7 @@ import cv2
 # 같은 폴더 모듈
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pose_utils import KP, letterbox_square, unletterbox_kp, person_center_normalized, person_center_weighted, draw_pose
-from angles import knee_angle, shoulder_elev_angle, pick_angle, body_orientation
+from angles import SquatDepth, knee_angle, shoulder_elev_angle, pick_angle, body_orientation
 from exercise_counter import SquatCounter, OverheadPressCounter, LateralRaiseCounter
 from ptz_controller import PTZController
 from http_server import update_live_state, start_server, init_app, viewer_count
@@ -115,6 +115,7 @@ class FrameGrabber:
         self._lock = threading.Lock()
         self._frame = None
         self._frame_id = 0
+        self._frame_ms = 0.0
         self._dropped = 0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -132,12 +133,13 @@ class FrameGrabber:
                 continue
             with self._lock:
                 self._frame = frame
+                self._frame_ms = time.perf_counter() * 1000.0
                 self._frame_id += 1
 
     def latest(self):
-        """(frame_id, frame) - frame_id로 새 프레임 여부 판단."""
+        """(frame_id, frame, 수신시각 ms) - frame_id로 새 프레임 여부 판단."""
         with self._lock:
-            return self._frame_id, self._frame
+            return self._frame_id, self._frame, self._frame_ms
 
     @property
     def dropped(self):
@@ -166,7 +168,7 @@ def parse_args():
     ap.add_argument("--print-every", type=int, default=15)
 
     # 임계 (종목별 default가 다르므로 종목마다 별도 플래그로 노출)
-    ap.add_argument("--squat-down-th", type=float, default=100.0)
+    ap.add_argument("--squat-down-th", type=float, default=110.0)
     ap.add_argument("--squat-up-th", type=float, default=140.0)
     ap.add_argument("--overhead-down-th", type=float, default=60.0)
     ap.add_argument("--overhead-up-th", type=float, default=140.0)
@@ -179,7 +181,7 @@ def parse_args():
                     help="서보 버스 어댑터 포트 (예: /dev/ttyUSB0, COM9). 미지정 시 PTZ 비활성")
     ap.add_argument("--baudrate", type=int, default=1_000_000, help="ST3215 버스 기본 baud")
     ap.add_argument("--frame-out-grace", type=int, default=15, help="미검출 N프레임 후 LOST")
-    ap.add_argument("--ptz-cooldown-ms", type=float, default=250.0)
+    ap.add_argument("--ptz-cooldown-ms", type=float, default=0.0)
     ap.add_argument("--sector-side", type=float, default=1.0 / 6.0,
                     help="좌우 섹터 폭 (기본 1/6 → 무릎을 중앙 4/6 밴드에 유지)")
     ap.add_argument("--pitch-deadzone", type=float, default=0.20,
@@ -278,6 +280,7 @@ def main():
     ptz.open()
 
     # Counters - 세 종목 모두 생성 (웹에서 모드 전환 시 각 상태 유지)
+    squat_depth = SquatDepth(args.conf)
     squat_c = SquatCounter(args.squat_down_th, args.squat_up_th, args.min_dwell_ms)
     overhead_c = OverheadPressCounter(args.overhead_down_th, args.overhead_up_th, args.min_dwell_ms)
     lateral_c = LateralRaiseCounter(args.lateral_down_th, args.lateral_up_th, args.min_dwell_ms)
@@ -320,7 +323,7 @@ def main():
 
     try:
         while True:
-            frame_id, frame = grabber.latest()
+            frame_id, frame, frame_ms = grabber.latest()
             if frame is None or frame_id == last_frame_id:
                 # 아직 새 프레임 없음 - 그리버 스레드가 캡처하는 동안 바쁜 대기 회피
                 time.sleep(0.005)
@@ -356,12 +359,14 @@ def main():
             # 머리 위 팔이 안 잘리게). 컨트롤러가 keypoint에서 목표점을 직접 산출.
             ptz.set_track_mode(exercise)
             now_ms = time.perf_counter() * 1000.0
-            ptz_cmd = ptz.update(kp, actual_h, actual_w, now_ms)
+            ptz_cmd = ptz.update(kp, actual_h, actual_w, now_ms, capture_ms=frame_ms)
 
             left = right = chosen = None
             rep_event = None
             if counter is not None:
                 left, right, chosen = compute_angle(kp, exercise, args.conf, args.side)
+                if exercise == "squat":
+                    chosen = squat_depth.update(kp)   # L/R 무릎 각도는 참고 표시용
                 rep_event = counter.update(chosen, now_ms=now_ms)
 
             # === 경비 모드: (무장+사람감지) 자동 트리거는 쿨다운(guard_try_capture)을

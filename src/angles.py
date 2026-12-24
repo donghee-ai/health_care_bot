@@ -79,3 +79,35 @@ def body_orientation(kp, conf_th=0.3):
     dy = abs(shoulder[0] - hip[0])
     dx = abs(shoulder[1] - hip[1])
     return "horizontal" if dx > dy else "vertical"
+
+
+class SquatDepth:
+    """엉덩이가 무릎 쪽으로 내려온 정도 → 무릎 각도로 환산 (선 자세 180, 허벅지 수평 90).
+
+    정면에서는 무릎이 카메라 쪽으로 굽어 hip-knee-ankle 각도가 뭉개진다. 반면 엉덩이와
+    무릎의 높이 차는 정면·측면 모두 그대로 보인다. 몸통 길이로 나눠 거리 영향을 없애고,
+    두 점의 차이만 쓰므로 카메라가 움직여도 유지된다. 발목은 필요 없다."""
+
+    def __init__(self, conf_th=0.3):
+        self.conf_th, self.torso, self.stand = conf_th, None, 0.85
+
+    def update(self, kp):
+        def mid(a, b):
+            p = [kp[KP[n], :2] for n in (a, b) if kp[KP[n], 2] >= self.conf_th]
+            return np.mean(p, axis=0) if p else None
+        sh = mid("left_shoulder", "right_shoulder")
+        hip = mid("left_hip", "right_hip")
+        knee = mid("left_knee", "right_knee")
+        if hip is None or knee is None:
+            return None
+        if sh is not None:
+            d = float(np.linalg.norm(sh - hip))
+            # 숙이면 몸통이 짧아 보이므로 커질 땐 빨리, 작아질 땐 천천히 따라간다
+            self.torso = d if self.torso is None else \
+                self.torso + (0.3 if d > self.torso else 0.01) * (d - self.torso)
+        if not self.torso or self.torso < 20:
+            return None
+        r = float(knee[0] - hip[0]) / self.torso
+        if r > 0.6:                      # 선 자세의 허벅지 비율을 사람마다 맞춘다
+            self.stand += (0.2 if r > self.stand else 0.01) * (min(r, 1.3) - self.stand)
+        return 180.0 - float(np.degrees(np.arccos(np.clip(r / self.stand, -1.0, 1.0))))

@@ -21,6 +21,7 @@
 서보 명령은 안 보냄 (웹 UI는 그대로 동작).
 """
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
@@ -125,7 +126,40 @@ class PTZController:
     servo_speed: int = 569               # 안전속도
     servo_acc: int = 20
 
+    # --- v3 연속 추적 ---
+    vfov_deg: float = 46.0               # 수직 화각 (수평 60도, 4:3 기준 추정)
+    camera_latency_ms: float = 40.0      # 셔터 -> 프레임 수신 추정 지연
+    ab_alpha: float = 0.6                # 방위각 추정 반응성
+    ab_beta: float = 0.2                 # 속도 추정 반응성
+    lead_s: float = 0.10                 # 서보가 따라붙는 시간만큼 앞을 겨냥
+    yaw_gain: float = 0.8
+    yaw_start_deg: float = 5.0           # 이만큼 벗어나면 움직이기 시작 (화면 폭의 약 8%)
+    yaw_settle_deg: float = 1.5          # 여기까지 가운데로 맞춘 뒤 멈춤
+    pitch_gain: float = 0.5
+    pitch_max_deg_per_s: float = 30.0
+    hip_target_y: float = 0.40           # 무릎이 안 보일 때 엉덩이가 있어야 할 높이
+    shoulder_target_y: float = 0.20      # 엉덩이도 안 보일 때 어깨 높이
+    acquire_score: float = 0.55          # 새 대상을 바로 사람으로 인정하는 점수
+    gate_deg: float = 25.0               # 약한 검출이 한 번에 이보다 멀리 튀면 무시
+    weak_hold_s: float = 1.5             # 약하고 안 움직이는 검출이 이만큼 이어지면 정지
+    weak_move_deg: float = 6.0           # 약해도 이만큼 움직이면 사람으로 인정
+
+    ambiguous_max_s: float = 20.0        # 놓친 뒤 애매한 대상을 멈춰서 지켜보는 최대 시간
+
     # 내부 상태
+    _ambiguous_s: float = field(default=0.0, init=False)
+    _hist: object = field(default_factory=lambda: deque(maxlen=30), init=False, repr=False)
+    _sent: list = field(default_factory=lambda: [180.0, 180.0], init=False)
+    _tracking: bool = field(default=False, init=False)
+    _bearing: float = field(default=180.0, init=False)
+    _bvel: float = field(default=0.0, init=False)
+    _yaw_moving: bool = field(default=False, init=False)
+    _pitch_moving: bool = field(default=False, init=False)
+    _weak_since_ms: Optional[float] = field(default=None, init=False)
+    _weak_ref: float = field(default=0.0, init=False)
+    _weak_path: list = field(default_factory=list, init=False)
+    person_score: float = field(default=0.0, init=False)
+    n_read_errors: int = field(default=0, init=False)
     _ser: Optional[object] = field(default=None, init=False, repr=False)
     _last_cmd_ms: float = field(default=0.0, init=False)
     _last_update_ms: Optional[float] = field(default=None, init=False)
@@ -215,6 +249,7 @@ class PTZController:
             return False
         try:
             bus.write_pos_ex(self._ser, servo_id, deg, speed=self.servo_speed, acc=self.servo_acc)
+            self._sent[0 if servo_id == self.yaw_id else 1] = deg
             return True
         except Exception as e:
             print(f"[ptz] 서보 쓰기 오류: {e}")
@@ -336,6 +371,7 @@ class PTZController:
             self._coast_vel = self._clamp(
                 self._last_yaw_vel + self.yaw_sign * self._last_subject_vel * self.coast_fov_deg,
                 -self.max_deg_per_s, self.max_deg_per_s)
+            self._last_yaw_vel = 0.0     # 관성은 한 번 놓칠 때 한 번만
             self._coast_left = self.coast_frames if abs(self._coast_vel) > 1.0 else 0
             # 정지 중 손실(각속도 0)이면 관성을 건너뛰고 바로 대기 단계로
             self._recover_stage = "coast" if self._coast_left > 0 else "hold"
@@ -364,6 +400,10 @@ class PTZController:
             if now_ms - self._stage_since_ms < self.return_hold_s * 1000.0:
                 return None
             self.pan_deg = self.yaw_center
+            # 위아래도 같이 복귀 - 한계각에 걸린 채면 사람이 돌아와도 안 보인다
+            self.tilt_deg = self.pitch_center
+            if self._write(self.pitch_id, self.tilt_deg):
+                self.n_tilt_cmds += 1
             self._recover_stage = "centered"
             self._stage_since_ms = now_ms
             return self._emit_yaw(now_ms, "CENTER", force=True)
@@ -394,138 +434,214 @@ class PTZController:
         self.locked = False
         return "HOME"
 
-    def update(self, kp, frame_h: int, frame_w: int, now_ms: float) -> Optional[str]:
-        """매 프레임 호출. kp = MoveNet 17 keypoint (원본 픽셀 y,x,conf).
-        반환: 표시용 짧은 문자열 또는 None."""
-        # 이번 프레임이 커버하는 시간(초). 각속도(deg/s)에 이걸 곱해 이동량을
-        # 낸다. LOST 구간을 건너뛴 직후 dt가 커져 한 번에 튀지 않도록
-        # max_dt_s로 자른다. 미검출로 조기 return하는 경로에서도 갱신돼야
-        # 하므로 맨 앞에서 처리한다.
-        if self._last_update_ms is None:
-            dt_s = 0.0                   # 첫 프레임 - 간격을 알 수 없으니 이동 없음
+    # ---------- v3: 방위각 기반 연속 추적 ----------
+
+    def _pose_now(self, now_ms: float):
+        """서보 실제 각도를 읽어 이력에 남긴다. 읽기 실패 시 마지막 값을 쓴다."""
+        pos = self._hist[-1][1:] if self._hist else (self.pan_deg, self.tilt_deg)
+        if self.enabled and self._ser is not None:
+            try:
+                pos = (bus.read_position_deg(self._ser, self.yaw_id),
+                       bus.read_position_deg(self._ser, self.pitch_id))
+            except Exception as e:
+                self.n_read_errors += 1
+                if self.n_read_errors in (1, 10, 100):
+                    print(f"[ptz] 위치 읽기 오류 {self.n_read_errors}회: {e}")
         else:
-            dt_s = min(max((now_ms - self._last_update_ms) / 1000.0, 0.0), self.max_dt_s)
+            pos = (self.pan_deg, self.tilt_deg)
+        self._hist.append((now_ms, pos[0], pos[1]))
+        return pos
+
+    def _pose_at(self, t_ms: float):
+        """프레임이 찍힌 시각의 서보 각도 (이력 보간). 추론하는 동안 카메라가 돈 만큼의
+        오차를 없앤다 - 이걸 빼먹으면 카메라가 지나쳤다 돌아오기를 반복한다."""
+        h = self._hist
+        if t_ms <= h[0][0]:
+            return h[0][1], h[0][2]
+        for (t0, y0, p0), (t1, y1, p1) in zip(h, list(h)[1:]):
+            if t0 <= t_ms <= t1:
+                r = (t_ms - t0) / max(t1 - t0, 1e-6)
+                return y0 + r * (y1 - y0), p0 + r * (p1 - p0)
+        return h[-1][1], h[-1][2]
+
+    def _person_score(self, kp) -> float:
+        """머리·양어깨·양엉덩이·양무릎 중 상위 4개 신뢰도 평균. 상체나 다리만 보여도
+        사람으로 인정되게 한다 (잘려서 안 보이는 부위로 깎지 않는다)."""
+        s = [float(kp[:5, 2].max())] + [float(kp[KP[n], 2]) for n in
+             ("left_shoulder", "right_shoulder", "left_hip", "right_hip",
+              "left_knee", "right_knee")]
+        return sum(sorted(s)[-4:]) / 4.0
+
+    def _observe(self, kp, h, w):
+        """(ex, ey|None). x는 몸통 중심선, y는 보이는 부위마다 '그 부위가 있어야 할 높이'와
+        비교한다. 부위가 바뀌어도 목표 높이가 같이 바뀌므로 pitch가 튀지 않는다."""
+        c = self.conf_th
+        sh = shoulder_center_normalized(kp, h, w, c)
+        hip = hip_center_normalized(kp, h, w, c)
+        knee = knee_center_normalized(kp, h, w, c, require_both=True)
+        xs = [p[0] for p in (sh, hip) if p[0] is not None] or \
+             ([knee[0]] if knee[0] is not None else [])
+        if not xs:
+            return None, None
+        if self.track_mode == "guard":
+            order = ((person_center_normalized(kp, h, w, c), self.pitch_target_y_guard),)
+        elif self.track_mode == "upper":
+            order = ((sh, self.pitch_target_y_upper),)
+        else:
+            order = ((knee, self.pitch_target_y), (hip, self.hip_target_y),
+                     (sh, self.shoulder_target_y))
+        ey = next((p[1] - ref for p, ref in order if p[1] is not None), None)
+        return sum(xs) / len(xs) - 0.5, ey
+
+    def _accept(self, bearing: float, score: float, now_ms: float, dt_s: float) -> bool:
+        """이 검출로 카메라를 움직여도 되는가. 확신이 없으면 버리는 게 아니라 멈춰서 본다."""
+        strong = score >= self.acquire_score
+        if strong:
+            self._weak_since_ms = None
+        if self._tracking:
+            gap = abs(bearing - (self._bearing + self._bvel * dt_s))
+            miss_s = self._miss_frames * max(dt_s, 0.05)
+            near = gap <= self.gate_deg + 40.0 * miss_s
+            if strong:
+                if not near:                   # 확실한 사람이 다른 곳에 - 그쪽으로 재획득
+                    self._bearing, self._bvel = bearing, 0.0
+                return True
+            if not near:
+                return False                   # 약한 검출이 엉뚱한 곳으로 점프 (예: 의자)
+            if self._weak_since_ms is None:
+                self._weak_since_ms, self._weak_ref = now_ms, bearing
+            if abs(bearing - self._weak_ref) > self.weak_move_deg:
+                self._weak_since_ms, self._weak_ref = now_ms, bearing   # 움직임 = 사람
+            if now_ms - self._weak_since_ms > self.weak_hold_s * 1000.0:
+                self._tracking = False         # 약하고 정지 - 멈춰서 지켜본다
+                self._weak_path = [bearing]
+                return False
+            return True
+        # 미획득: 확실하면 즉시, 약하면 이어지는 움직임이 있을 때 획득
+        if not strong:
+            if self._weak_path and abs(bearing - self._weak_path[-1]) < self.gate_deg / 2:
+                self._weak_path = (self._weak_path + [bearing])[-20:]
+            else:
+                self._weak_path = [bearing]
+            if len(self._weak_path) < 4 or \
+                    abs(bearing - self._weak_path[0]) < self.weak_move_deg:
+                return False
+        self._tracking, self._bearing, self._bvel = True, bearing, 0.0
+        self._weak_since_ms, self._weak_path = None, []
+        return True
+
+    def _send(self, now_ms: float, yaw: bool, pitch: bool) -> Optional[str]:
+        """목표각이 0.3도 이상 바뀐 축만 전송."""
+        if now_ms - self._last_cmd_ms < self.command_cooldown_ms:
+            return None
+        out = []
+        if yaw and abs(self.pan_deg - self._sent[0]) >= 0.3:
+            if self._write(self.yaw_id, self.pan_deg):
+                self.n_pan_cmds += 1
+            self._sent[0] = self.pan_deg
+            out.append(f"YAW {self.pan_deg:.1f}")
+        if pitch and abs(self.tilt_deg - self._sent[1]) >= 0.3:
+            if self._write(self.pitch_id, self.tilt_deg):
+                self.n_tilt_cmds += 1
+            self._sent[1] = self.tilt_deg
+            out.append(f"PITCH {self.tilt_deg:.1f}")
+        if not out:
+            return None
+        self._last_cmd_ms = now_ms
+        return " | ".join(out)
+
+    def update(self, kp, frame_h: int, frame_w: int, now_ms: float,
+               capture_ms: Optional[float] = None) -> Optional[str]:
+        """매 프레임 호출. kp = MoveNet 17 keypoint (원본 픽셀 y,x,conf).
+        capture_ms = 프레임이 찍힌 시각 (now_ms와 같은 시계). 반환: 표시용 문자열 또는 None."""
+        dt_s = 0.0 if self._last_update_ms is None else \
+            min(max((now_ms - self._last_update_ms) / 1000.0, 0.0), self.max_dt_s)
         self._last_update_ms = now_ms
+        self._pose_now(now_ms)
+        cap_ms = (now_ms if capture_ms is None else capture_ms) - self.camera_latency_ms
+        pan0, tilt0 = self._pose_at(cap_ms)
+        age_s = min(max((now_ms - cap_ms) / 1000.0, 0.0), 0.3)
 
-        tx, ty = self._target(kp, frame_h, frame_w)
+        ex, ey = self._observe(kp, frame_h, frame_w)
+        self.person_score = round(self._person_score(kp), 3)
+        accepted = False
+        if ex is not None:
+            bearing = pan0 + self.yaw_sign * ex * self.coast_fov_deg
+            accepted = self._accept(bearing, self.person_score, now_ms, dt_s)
+            self._smooth_x = ex + 0.5
+            if ey is not None:
+                self._smooth_y = ey + 0.5      # 0.5 = 목표 높이에 정확히 있음
 
-        # 미검출 처리
-        if tx is None:
+        if not accepted:
+            if ex is not None and not self._tracking:
+                # 사람인지 애매한 대상 - 멈춰서 지켜본다. 복구 단계는 취소하지 않고 잠시
+                # 세워만 둔다 (취소하면 검출이 깜빡일 때마다 관성이 새로 걸려 헛돈다).
+                self.state, self.locked = TrackState.IN_FRAME, False
+                self._last_yaw_vel = 0.0
+                self._ambiguous_s += dt_s
+                if self._recover_stage == "coast":
+                    self._recover_stage, self._stage_since_ms = "hold", now_ms
+                if self._ambiguous_s < self.ambiguous_max_s:
+                    self._stage_since_ms += dt_s * 1000.0
+                    return None
             self._miss_frames += 1
             if self._miss_frames >= self.frame_out_grace:
                 self.state = TrackState.LOST
             if self.track_mode == "guard":
                 return self._guard_home(now_ms)
             if self.enabled and self.auto_track_enabled:
-                return self._recover_yaw(now_ms, dt_s)
+                cmd = self._recover_yaw(now_ms, dt_s)
+                self._sent[0] = self.pan_deg
+                if self._recover_stage in ("returned", "centered"):
+                    self._tracking = False
+                return cmd
             return None
-        had_misses = self._miss_frames > 0
+
         self._miss_frames = 0
-        if self.track_mode == "guard":
-            self._guard_lost_since_ms = None   # 재검출 - 미검출 타이머 리셋
-            self._guard_at_home = False
+        self._guard_lost_since_ms = None
+        self._guard_at_home = False
+        self._ambiguous_s = 0.0
+        self._reset_recovery()
+
+        # 방위각·속도 추정 (alpha-beta 필터). 카메라가 돌아도 사람의 실제 방향은 안 흔들린다
+        pred = self._bearing + self._bvel * dt_s
+        r = bearing - pred
+        self._bearing = pred + self.ab_alpha * r
+        if dt_s > 1e-3:
+            self._bvel = self._clamp(self._bvel + self.ab_beta * r / dt_s, -90.0, 90.0)
+        self._last_yaw_vel = self._bvel if abs(self._bvel) > 6.0 else 0.0
+        self._last_subject_vel = 0.0           # 방위각 속도에 이미 포함됨
+
+        err = self._bearing - self.pan_deg
+        if self._yaw_moving:
+            self._yaw_moving = abs(err) > self.yaw_settle_deg or abs(self._bvel) > 6.0
         else:
-            self._reset_recovery()           # 재검출 - 복구 사다리 즉시 취소
-
-        # EMA 스무딩
-        a = self.smooth_alpha
-        self._smooth_x = tx if self._smooth_x is None else a * tx + (1 - a) * self._smooth_x
-        self._smooth_y = ty if self._smooth_y is None else a * ty + (1 - a) * self._smooth_y
-
-        # 화면 내 피사체 속도 (정규화 x/초). 관성이 "카메라가 얼마나 돌고
-        # 있었나"가 아니라 "사람이 얼마나 빨리 움직였나"를 근거로 삼기 위함.
-        # 손실 구간을 건너뛴 델타는 시간 간격이 불확실해 신뢰할 수 없으므로 버린다.
-        if had_misses:
-            self._prev_smooth_x = None
-        if self._prev_smooth_x is not None and dt_s > 1e-6:
-            self._last_subject_vel = (self._smooth_x - self._prev_smooth_x) / dt_s
+            self._yaw_moving = abs(err) > self.yaw_start_deg
+        if ey is not None:
+            dz = {"upper": self.pitch_deadzone_upper,
+                  "guard": self.pitch_deadzone_guard}.get(self.track_mode, self.pitch_deadzone)
+            self._pitch_moving = abs(ey) > (0.06 if self._pitch_moving else dz)
         else:
-            self._last_subject_vel = 0.0
-        self._prev_smooth_x = self._smooth_x
-        # 모드별 프레이밍: upper(상체)면 어깨를 화면 아래쪽에 둬 머리 위 팔 공간 확보.
-        # guard(경비)는 전신을 화면 중앙 부근에 둔다.
-        if self.track_mode == "upper":
-            pt_y, pdz = self.pitch_target_y_upper, self.pitch_deadzone_upper
-        elif self.track_mode == "guard":
-            pt_y, pdz = self.pitch_target_y_guard, self.pitch_deadzone_guard
-        else:
-            pt_y, pdz = self.pitch_target_y, self.pitch_deadzone
-        ex = self._smooth_x - 0.5
-        ey = self._smooth_y - pt_y
+            self._pitch_moving = False
 
-        # 양 무릎 가시 여부 → 속도 배율 + 밴드 판정 (하체 모드에서만)
-        both_knees = (self.track_mode == "lower" and
-                      kp[KP["left_knee"], 2] >= self.conf_th and
-                      kp[KP["right_knee"], 2] >= self.conf_th)
-        scale = self.track_scale * (self.both_knee_scale if both_knees else 1.0)
-
-        band = self.sector_side
-        yaw_dead = 0.5 - band                     # 중앙 4/6 → 반폭 1/3
-        knees_in_band = True
-        if both_knees:
-            lx = kp[KP["left_knee"], 1] / frame_w
-            rx = kp[KP["right_knee"], 1] / frame_w
-            knees_in_band = (band <= lx <= 1 - band) and (band <= rx <= 1 - band)
-        yaw_out = (abs(ex) > yaw_dead) or (not knees_in_band)
-        pitch_out = abs(ey) > pdz
-
-        # 상태 표시
-        self.state = TrackState.EDGE if (yaw_out or pitch_out) else TrackState.IN_FRAME
-
-        # 수동 제어 중이면 상태만 갱신
+        moving = self._yaw_moving or self._pitch_moving
+        self.state = TrackState.EDGE if moving else TrackState.IN_FRAME
+        self._centered = 0 if moving else self._centered + 1
+        self.locked = self._centered >= self.lock_frames > 0
         if not self.auto_track_enabled:
             return None
 
-        if self.locked:
-            yaw_re = (abs(ex) > yaw_dead + self.yaw_reengage_hyst) or (not knees_in_band)
-            pitch_re = abs(ey) > self.reengage
-            if yaw_re or pitch_re:
-                self.locked = False
-                self._centered = 0
-            else:
-                self.state = TrackState.IN_FRAME
-                self._last_yaw_vel = 0.0     # 잠금 = 정지 중 - 관성 근거 없음
-                return None
-
-        # 목표각 갱신
-        if yaw_out:
-            deg_per_s = self._clamp(self.gain_deg_per_s * ex,
-                                    -self.max_deg_per_s, self.max_deg_per_s) * scale
-            self.pan_deg = self._clamp(self.pan_deg + self.yaw_sign * deg_per_s * dt_s,
-                                       self.yaw_min, self.yaw_max)
-            self._last_yaw_vel = self.yaw_sign * deg_per_s   # 관성이 이어받을 각속도
-        else:
-            self._last_yaw_vel = 0.0     # 데드존 안 = 정지 중
-        if pitch_out:
-            deg_per_s = self._clamp(self.gain_deg_per_s * ey,
-                                    -self.max_deg_per_s, self.max_deg_per_s) * scale
-            self.tilt_deg = self._clamp(self.tilt_deg + self.pitch_sign * deg_per_s * dt_s,
-                                        self.pitch_min, self.pitch_max)
-
-        # 존 안에 연속으로 머무르면 잠금
-        if self.lock_frames > 0 and not (yaw_out or pitch_out):
-            self._centered += 1
-            if self._centered >= self.lock_frames:
-                self.locked = True
-        else:
-            self._centered = 0
-
-        if now_ms - self._last_cmd_ms < self.command_cooldown_ms:
-            return None
-        if not (yaw_out or pitch_out):
-            return None
-
-        cmd = None
-        if yaw_out:
-            if self._write(self.yaw_id, self.pan_deg):   # 실제 전송된 것만 집계
-                self.n_pan_cmds += 1
-            cmd = f"YAW {self.pan_deg:.1f}"
-        if pitch_out:
-            if self._write(self.pitch_id, self.tilt_deg):
-                self.n_tilt_cmds += 1
-            cmd = (cmd + " | " if cmd else "") + f"PITCH {self.tilt_deg:.1f}"
-        self._last_cmd_ms = now_ms
-        return cmd
+        if self._yaw_moving:
+            lead = self._bvel * (age_s + self.lead_s) if abs(self._bvel) > 6.0 else 0.0
+            goal = self._clamp(self._bearing + self._clamp(lead, -15.0, 15.0),
+                               self.yaw_min, self.yaw_max)
+            self.pan_deg += self.yaw_gain * (goal - self.pan_deg)
+        if self._pitch_moving:
+            goal = self._clamp(tilt0 + self.pitch_sign * ey * self.vfov_deg,
+                               self.pitch_min, self.pitch_max)
+            step = self.pitch_max_deg_per_s * dt_s
+            self.tilt_deg += self._clamp(self.pitch_gain * (goal - self.tilt_deg), -step, step)
+        return self._send(now_ms, self._yaw_moving, self._pitch_moving)
 
     def snapshot(self) -> dict:
         return {
@@ -533,6 +649,12 @@ class PTZController:
             "state": self.state.value,
             "track_mode": self.track_mode,
             "locked": self.locked,
+            "tracking": self._tracking,
+            "person_score": self.person_score,
+            "bearing_deg": round(self._bearing, 1),
+            "bearing_vel": round(self._bvel, 1),
+            "actual_pan_deg": round(self._hist[-1][1], 1) if self._hist else None,
+            "read_errors": self.n_read_errors,
             "miss_frames": self._miss_frames,
             "guard_at_home": self._guard_at_home if self.track_mode == "guard" else None,
             "target_norm": [

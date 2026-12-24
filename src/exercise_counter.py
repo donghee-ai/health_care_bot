@@ -22,6 +22,15 @@ class RepCounter:
     up_th: float
     name: str = "rep"
     min_dwell_ms: float = 200.0
+    down_samples: int = 3        # 임계 아래가 이만큼 연속돼야 DOWN (튄 값 1개 차단)
+    up_samples: int = 2          # 임계 위가 이만큼 연속돼야 UP
+    max_gap_ms: float = 1000.0   # 검출이 이보다 오래 끊기면 진행 중인 rep 무효
+    need_up_first: bool = False  # 시작 자세(UP)를 확인한 뒤에만 센다 (스쿼트)
+
+    _run: int = 0
+    _armed: bool = False
+    _last_valid_ms: Optional[float] = None
+    n_aborted: int = 0
 
     state: str = "UP"
     reps: int = 0
@@ -38,9 +47,20 @@ class RepCounter:
         if now_ms is None:
             now_ms = time.perf_counter() * 1000.0
 
+        if self._last_valid_ms is not None and now_ms - self._last_valid_ms > self.max_gap_ms:
+            if self.state == "DOWN":
+                self.n_aborted += 1
+            self.state, self._run, self._armed = "UP", 0, False
+            self.min_angle_in_down = None
+        self._last_valid_ms = now_ms
+
         if self.state == "UP":
-            if angle_deg < self.down_th and (now_ms - self.last_transition_ms) >= self.min_dwell_ms:
-                self.state = "DOWN"
+            if angle_deg > self.up_th:
+                self._armed = True
+            ok = angle_deg < self.down_th and (self._armed or not self.need_up_first)
+            self._run = self._run + 1 if ok else 0
+            if self._run >= self.down_samples and (now_ms - self.last_transition_ms) >= self.min_dwell_ms:
+                self.state, self._run = "DOWN", 0
                 self.last_transition_ms = now_ms
                 self.min_angle_in_down = angle_deg
             return None
@@ -51,8 +71,9 @@ class RepCounter:
             if self.deepest_overall is None or angle_deg < self.deepest_overall:
                 self.deepest_overall = angle_deg
 
-        if angle_deg > self.up_th and (now_ms - self.last_transition_ms) >= self.min_dwell_ms:
-            self.state = "UP"
+        self._run = self._run + 1 if angle_deg > self.up_th else 0
+        if self._run >= self.up_samples and (now_ms - self.last_transition_ms) >= self.min_dwell_ms:
+            self.state, self._run = "UP", 0
             self.last_transition_ms = now_ms
             self.reps += 1
             self.last_rep_min_angle = self.min_angle_in_down
@@ -64,6 +85,7 @@ class RepCounter:
     def reset(self):
         self.state = "UP"
         self.reps = 0
+        self._run, self._armed, self._last_valid_ms, self.n_aborted = 0, False, None, 0
         self.last_transition_ms = 0.0
         self.min_angle_in_down = None
         self.deepest_overall = None
@@ -74,6 +96,7 @@ class RepCounter:
             "name": self.name,
             "state": self.state,
             "reps": self.reps,
+            "aborted": self.n_aborted,
             "deepest_overall_deg": round(self.deepest_overall, 1) if self.deepest_overall is not None else None,
             "last_rep_min_deg": round(self.last_rep_min_angle, 1) if self.last_rep_min_angle is not None else None,
             "current_down_min_deg": round(self.min_angle_in_down, 1) if self.min_angle_in_down is not None else None,
@@ -81,11 +104,12 @@ class RepCounter:
         }
 
 
-def SquatCounter(down_th: float = 100.0, up_th: float = 140.0,
+def SquatCounter(down_th: float = 110.0, up_th: float = 140.0,
                  min_dwell_ms: float = 200.0) -> RepCounter:
-    """무릎 각도 hip-knee-ankle 기반.
-    down<100 → 앉음, up>140 → 일어섬. 무릎 손상 방지 위해 ATG(<75)는 카운트로만."""
-    return RepCounter(down_th=down_th, up_th=up_th, name="squat", min_dwell_ms=min_dwell_ms)
+    """엉덩이 높이에서 환산한 무릎 각도(angles.SquatDepth) 기반.
+    down<110 → 앉음, up>140 → 일어섬. 무릎 손상 방지 위해 ATG(<75)는 카운트로만."""
+    return RepCounter(down_th=down_th, up_th=up_th, name="squat", min_dwell_ms=min_dwell_ms,
+                      need_up_first=True)
 
 
 def OverheadPressCounter(down_th: float = 60.0, up_th: float = 140.0,
@@ -101,4 +125,5 @@ def LateralRaiseCounter(down_th: float = 35.0, up_th: float = 80.0,
     """어깨 올림 각도 elbow-shoulder-hip 기반 (사이드 레터럴 레이즈).
     down<35 → 팔 내림, up>80 → 어깨 높이로 옆으로 든 상태. 팔이 완전한 정면
     평면(옆으로)에서 움직여 2D 포즈 오차가 가장 적은 종목."""
-    return RepCounter(down_th=down_th, up_th=up_th, name="lateral", min_dwell_ms=min_dwell_ms)
+    return RepCounter(down_th=down_th, up_th=up_th, name="lateral", min_dwell_ms=min_dwell_ms,
+                      up_samples=3)
