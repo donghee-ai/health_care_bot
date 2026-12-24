@@ -11,7 +11,8 @@
 기존 pose/scripts/squat_counter.py 패턴을 재사용. 종목별 임계값만 다름.
 """
 import time
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
 
@@ -27,6 +28,17 @@ class RepCounter:
     max_gap_ms: float = 1000.0   # 검출이 이보다 오래 끊기면 진행 중인 rep 무효
     need_up_first: bool = False  # 시작 자세(UP)를 확인한 뒤에만 센다 (스쿼트)
 
+    # 선 자세 자동 보정 (스쿼트): 카메라 높이·거리에 따라 선 자세가 130도로도 160도로도
+    # 읽히므로, 최근 선 자세(base) 대비 얼마나 내려갔는지로 센다
+    adaptive: bool = False
+    drop_down: float = 30.0      # base보다 이만큼 내려가면 앉음 (down_th보다는 낮아야 함)
+    drop_up: float = 15.0        # base에서 이 안쪽으로 돌아오면 일어섬
+    base_window_ms: float = 8000.0
+    max_down_ms: float = 8000.0  # 이보다 오래 앉아 있으면 의자에 앉은 것 - 세지 않음
+
+    _hist: object = field(default_factory=deque, repr=False)
+    _base: Optional[float] = None
+    _seated_ms: Optional[float] = None
     _run: int = 0
     _armed: bool = False
     _last_valid_ms: Optional[float] = None
@@ -51,13 +63,26 @@ class RepCounter:
             if self.state == "DOWN":
                 self.n_aborted += 1
             self.state, self._run, self._armed = "UP", 0, False
-            self.min_angle_in_down = None
+            self.min_angle_in_down = self._seated_ms = None
         self._last_valid_ms = now_ms
 
+        down_th, up_th = self._thresholds(angle_deg, now_ms)
+        if self.adaptive and self.state == "DOWN" and \
+                now_ms - self.last_transition_ms > self.max_down_ms:
+            self.state, self._run, self._armed = "UP", 0, False
+            self.min_angle_in_down = None
+            self.n_aborted += 1
+            self._seated_ms = now_ms
+        if self._seated_ms is not None and (
+                angle_deg > up_th or now_ms - self._seated_ms > 60000.0):
+            self._seated_ms = None       # 다시 섰다 (또는 카메라가 바뀐 것으로 보고 재보정)
+        if self._seated_ms is not None:
+            return None
+
         if self.state == "UP":
-            if angle_deg > self.up_th:
+            if angle_deg > up_th:
                 self._armed = True
-            ok = angle_deg < self.down_th and (self._armed or not self.need_up_first)
+            ok = angle_deg < down_th and (self._armed or not self.need_up_first)
             self._run = self._run + 1 if ok else 0
             if self._run >= self.down_samples and (now_ms - self.last_transition_ms) >= self.min_dwell_ms:
                 self.state, self._run = "DOWN", 0
@@ -71,7 +96,7 @@ class RepCounter:
             if self.deepest_overall is None or angle_deg < self.deepest_overall:
                 self.deepest_overall = angle_deg
 
-        self._run = self._run + 1 if angle_deg > self.up_th else 0
+        self._run = self._run + 1 if angle_deg > up_th else 0
         if self._run >= self.up_samples and (now_ms - self.last_transition_ms) >= self.min_dwell_ms:
             self.state, self._run = "UP", 0
             self.last_transition_ms = now_ms
@@ -82,7 +107,29 @@ class RepCounter:
             return ("REP", self.reps, min_now)
         return None
 
+    def _thresholds(self, angle_deg, now_ms):
+        if not self.adaptive:
+            return self.down_th, self.up_th
+        h = self._hist
+        if self.state == "UP" and self._seated_ms is None:   # 앉아 있는 동안의 값은 기준에 넣지 않는다
+            h.append((now_ms, angle_deg))
+        while h and self._seated_ms is None and now_ms - h[0][0] > self.base_window_ms:
+            h.popleft()
+        if len(h) >= 5:
+            v = sorted(a for _, a in h)
+            self._base = max(115.0, v[int(len(v) * 0.7)])
+        if self._base is None:
+            return -1.0, 999.0           # 선 자세를 아직 모름
+        up = self._base - self.drop_up
+        if self.state == "DOWN" and self.min_angle_in_down is not None:
+            # 다 펴지 않고 바로 다음 회로 가도, 내려간 깊이의 65%를 올라오면 일어선 것
+            lo = self.min_angle_in_down
+            up = min(up, max(lo + 0.65 * (self._base - lo), lo + 25.0))
+        return min(self.down_th, self._base - self.drop_down), up
+
     def reset(self):
+        self._hist.clear()
+        self._base = self._seated_ms = None
         self.state = "UP"
         self.reps = 0
         self._run, self._armed, self._last_valid_ms, self.n_aborted = 0, False, None, 0
@@ -97,6 +144,7 @@ class RepCounter:
             "state": self.state,
             "reps": self.reps,
             "aborted": self.n_aborted,
+            "stand_deg": round(self._base, 1) if self._base is not None else None,
             "deepest_overall_deg": round(self.deepest_overall, 1) if self.deepest_overall is not None else None,
             "last_rep_min_deg": round(self.last_rep_min_angle, 1) if self.last_rep_min_angle is not None else None,
             "current_down_min_deg": round(self.min_angle_in_down, 1) if self.min_angle_in_down is not None else None,
@@ -109,7 +157,7 @@ def SquatCounter(down_th: float = 110.0, up_th: float = 140.0,
     """엉덩이 높이에서 환산한 무릎 각도(angles.SquatDepth) 기반.
     down<110 → 앉음, up>140 → 일어섬. 무릎 손상 방지 위해 ATG(<75)는 카운트로만."""
     return RepCounter(down_th=down_th, up_th=up_th, name="squat", min_dwell_ms=min_dwell_ms,
-                      need_up_first=True)
+                      need_up_first=True, adaptive=True, down_samples=2)
 
 
 def OverheadPressCounter(down_th: float = 60.0, up_th: float = 140.0,

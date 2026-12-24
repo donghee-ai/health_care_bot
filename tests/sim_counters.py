@@ -53,3 +53,9 @@ if __name__=='__main__':
     show('레터럴 정지+튄 값',0,lambda s:arm(LateralRaiseCounter,15,spike=.15,seed=s))
     show('레터럴 빠르게 2초',10,lambda s:arm(LateralRaiseCounter,95,period=2,seed=s))
     show('레터럴 검출 30% 끊김',10,lambda s:arm(LateralRaiseCounter,95,drop=.3,seed=s))
+    def seated(s):
+        rng=random.Random(s);c=SquatCounter()
+        for k in range(600):
+            t=k/10.5;c.update((90 if 10<t<35 else 160)+rng.gauss(0,5),t*1000+1000)
+        return c.reps
+    show('의자에 25초 앉았다 일어남',0,seated)
