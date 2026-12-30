@@ -108,9 +108,13 @@ cd ~/health_care_bot
 bash docker/run.sh                    # auto-detects camera/servo nodes and starts
 ```
 
-Open `http://192.168.0.50:8080/app` — PTZ control works immediately (control is shared).
+Open `http://192.168.0.50:8080/app` — switching exercises and resetting reps work right away; guard mode, manual camera
+control and photos ask for the operator PIN.
 
 Stop with `docker stop health-care-bot`.
+
+Operator PIN: `cat ~/.config/health_care_bot/operator_pin` (`run.sh` generates it on first run).
+A systemd unit for start-on-boot exists but is not installed: [`docs/07_runbook.md`](docs/07_runbook.md) §3-5.
 
 > **Check before running** — `/dev/videoN` and `/dev/ttyACM*` numbers **change on every
 > boot.** `run.sh` finds them by name, but always read the `camera:` / `serial:` lines in
@@ -139,9 +143,8 @@ External URL: `https://<device>.<tailnet>.ts.net/app` — find the real address 
 `tailscale status` on the device (not written here; this repo is public).
 Between Tailscale devices without Funnel, use the UNO Q's Tailscale IP (`tailscale ip -4`).
 
-> **This app has no real authentication beyond one PIN (default `1234`).** While Funnel is
-> on, anyone with the link can see the camera, drive the PTZ, and browse guard-mode
-> photos — use it only while showing a demo, and never leave it exposed.
+> **The video, exercise switching and reset have no authentication.** While Funnel is on, anyone
+> with the link can watch the camera (driving the PTZ and guard-mode photos need the PIN) — use it only while showing a demo, and never leave it exposed.
 >
 > **FPS drops as stream viewers accumulate** — ~11.3 FPS with no viewer, ~10 with one, down
 > to ~8 with two (e.g. PC + phone), measured. The cause is Python GIL thread contention plus
@@ -184,6 +187,7 @@ health_care_bot/
 │   ├── pose_utils.py           keypoint constants / letterbox / centroid helpers / draw
 │   ├── angles.py               SquatDepth, knee_angle, shoulder_elev_angle, pick_angle
 │   ├── exercise_counter.py     RepCounter + Squat/OverheadPress/LateralRaise
+│   ├── workout.py              person check + rep counting + reset
 │   ├── ptz_controller.py       PTZ tracking + loss recovery + direct servo control
 │   ├── st3215_bus.py           low-level ST3215 protocol driver
 │   ├── http_server.py          MJPEG + stats.json + /api/* + /app + /captures/*
@@ -195,6 +199,7 @@ health_care_bot/
 │   ├── src/                    Vite + React design studies — archived, not served
 │   └── dist/                   build output of the above — gitignored, /app works without it
 ├── docker/                     Dockerfile · requirements.txt · run.sh
+├── provision/                  Wi-Fi setup, start-on-boot units (not installed)
 ├── models/                     movenet_thunder_int8.tflite
 ├── scripts/                    benchmarks and tools (not runtime)
 ├── ptz/sketch/                 MCU sketch — unused (MCU track on hold)
@@ -243,6 +248,8 @@ Full list: `python3 src/main.py --help`.
 | `--overhead-down-th` / `--overhead-up-th` | 60 / 140 | overhead press thresholds |
 | `--lateral-down-th` / `--lateral-up-th` | 35 / 80 | lateral raise thresholds |
 | `--min-dwell-ms` | `200` | minimum hold time after a state transition |
+| `--auto-reset-s` | `30` | clear reps after this many seconds without a person (0 = off). `run.sh`: `AUTO_RESET_S` |
+| `--camera-timeout` | `30` | exit with code 3 after this many seconds without a camera frame |
 | `--idle-skip-draw` | off | skip draw+encode when no stream viewer (compute-focused mode) |
 | `--pitch-target-y` / `--pitch-deadzone` | 0.62 / 0.20 | lower-body (squat) framing |
 | `--frame-out-grace` | `15` | frames without detection before LOST |
@@ -267,12 +274,11 @@ PTZ parameter meanings and tuning: [`docs/03_algorithm_ptz_tracking.md`](docs/03
 - **ST3215 servos all ship with ID 1** — assign yaw=1 / pitch=2 individually before chaining
   them. ID changes take effect **immediately** (unlike the generic SDK docs claiming a power
   cycle is needed): [`docs/issues/2026-07-16_01`](docs/issues/2026-07-16_01_servo_id_change_takes_effect_immediately.md)
-- **HTTP has no authentication.** Only operator mutations are gated by a PIN-based control
-  lock; reads and the stream are unauthenticated. **Do not expose beyond the local LAN.**
-  The default PIN is `1234` and can be changed **without editing code** via the
-  `HCB_OPERATOR_PIN` environment variable (`docker/run.sh` passes it through):
-  `HCB_OPERATOR_PIN=8317 bash docker/run.sh`. When changed, `/app` asks for the PIN once and
-  remembers it in the browser. **Tailscale Funnel (§3.2) is no exception to this rule.**
+- **The video and stats are visible without authentication.** Visitors can only switch exercises and
+  reset reps; guard mode, manual camera control, capture and photos need the operator PIN. **Do not
+  expose beyond the local LAN.** `docker/run.sh` generates a random PIN in
+  `~/.config/health_care_bot/operator_pin`; without `HCB_OPERATOR_PIN` operator features stay locked.
+  **Tailscale Funnel (§3.2) is no exception to this rule.**
 - **The UNO Q's USB host VBUS is off** — bus-powered hubs and devices are not enumerated.
   A **self-powered (externally powered) USB hub is mandatory.** If the camera *and* the servo
   are both missing, suspect hub power before the individual devices.

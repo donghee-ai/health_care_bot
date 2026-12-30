@@ -70,6 +70,7 @@ class NmError(Exception):
     def __init__(self, code: int, text: str):
         super().__init__(f"nmcli 종료 코드 {code}: {text}")
         self.code, self.text = code, text
+        self.stage = ""         # 접속이 멈춘 단계 (Nm.failed_stage)
 
 
 # ---- 설정 파일 ----------------------------------------------------------------
@@ -288,6 +289,23 @@ class Nm:
         num = re.match(r"\d+", out[0])
         return (int(num.group()) if num else 0, *(out[1:3] + ["", ""])[:2])
 
+    def failed_stage(self) -> str:
+        """접속 실패 직후 장치 상태로 멈춘 단계를 짐작한다: "ip", "auth", 모르면 "".
+
+        nmcli는 시간 초과의 원인을 알려 주지 않는다. 프로필을 지우면 상태가 사라지므로
+        그 전에 불러야 한다. 번호는 NetworkManager의 NMDeviceState, NMDeviceStateReason."""
+        try:
+            state = self.device()[0]
+            if 70 <= state <= 90:       # IP 설정 단계: 인증은 이미 통과했다
+                return "ip"
+            if state == 60:
+                return "auth"
+            m = re.match(r"\d+", self.run("-g", "GENERAL.REASON", "device", "show", IFNAME))
+            reason = int(m.group()) if m else 0
+        except (NmError, Stopped):
+            return ""
+        return "ip" if reason in (5, 6, 15, 16, 17) else "auth" if reason == 7 else ""
+
     def connected(self) -> bool:
         state, name, _ = self.device()
         return state == 100 and name != AP_CON and not name.startswith(TRY_PREFIX)
@@ -362,7 +380,9 @@ class Nm:
             # --temporary 없이 고치면 메모리에만 있던 프로필이 비밀번호와 함께 디스크에 저장된다
             self.run("connection", "modify", "id", name, "connection.id", SAVED_PREFIX + tag,
                      "connection.autoconnect", "yes", "connection.auth-retries", "-1")
-        except BaseException:
+        except BaseException as e:
+            if isinstance(e, NmError):
+                e.stage = self.failed_stage()
             self.shielded = True
             try:
                 self.delete_own(ap=False)
@@ -380,10 +400,13 @@ def join_error(e: NmError) -> str:
         return "비밀번호가 맞지 않습니다. 대소문자를 확인하고 다시 입력해 주세요."
     if "could not be found" in t or "no network with ssid" in t:
         return "와이파이를 찾지 못했습니다. 이름을 확인하거나 로봇을 공유기 가까이 옮겨 주세요."
-    if "ip configuration" in t or "ip-config" in t:
-        return "와이파이에는 붙었지만 IP 주소를 받지 못했습니다. 공유기 상태를 확인해 주세요."
+    if e.stage == "ip" or "ip configuration" in t or "ip-config" in t:
+        return ("와이파이에는 붙었지만 공유기에서 IP 주소를 받지 못했습니다. 비밀번호 문제는 아닙니다. "
+                "공유기를 껐다 켜거나 다른 와이파이를 골라 주세요.")
+    if e.stage == "auth":
+        return "인증 단계에서 멈췄습니다. 비밀번호를 확인하고 다시 입력해 주세요."
     if e.code == 3 or "timeout" in t or "timed out" in t or "too long" in t:
-        return "시간 안에 연결되지 않았습니다. 비밀번호와 신호 세기를 확인해 주세요."
+        return "시간 안에 연결되지 않았고 원인은 확인하지 못했습니다. 신호 세기와 비밀번호를 확인해 주세요."
     return "연결하지 못했습니다. 비밀번호와 와이파이 상태를 확인해 주세요."
 
 
@@ -492,6 +515,7 @@ class Handler(BaseHTTPRequestHandler):
             page = pathlib.Path(__file__).with_name("setup_page.html").read_text(encoding="utf-8")
             for key, value in {"NONCE": nonce, "TOKEN": self.portal.token,
                                "AP_SSID": self.portal.ap["ssid"],
+                               "HOST": self.portal.host,
                                "APP_AP": f"http://{AP_IP}:{APP_PORT}/app",
                                "APP_LOCAL": f"http://{self.portal.host}.local:{APP_PORT}/app"}.items():
                 page = page.replace(f"__{key}__", html.escape(value, quote=True))
@@ -601,8 +625,8 @@ def record_success(nm: Nm, target: str, host: str) -> None:
             ensure_ascii=False))
     except (NmError, OSError) as e:
         log.warning("접속 정보를 기록하지 못했습니다: %s", e)
-    log.info("연결 성공: %r, http://%s.local:%d/app 또는 http://%s:%d/app",
-             target, host, APP_PORT, ip or "?", APP_PORT)
+    log.info("연결 성공: %r, http://%s:%d/app (안 되면 http://%s.local:%d/app)",
+             target, ip or "?", APP_PORT, host, APP_PORT)
 
 
 def serve(nm: Nm, ap: dict) -> int:
@@ -627,7 +651,7 @@ def serve(nm: Nm, ap: dict) -> int:
                         nm.delete_own()
                         nm.join(job)
                     except NmError as e:
-                        log.warning("연결 실패: %s", e)
+                        log.warning("연결 실패: %s (멈춘 단계: %s)", e, e.stage or "모름")
                         reason = join_error(e)
                     if not reason:
                         clear_state()
@@ -734,6 +758,7 @@ def status() -> int:
     last = read_json("wifi_last.json")
     if last:
         print(f"마지막 설정: {last['ssid']!r}, IP {last['ip']}, {last['time']}")
+        print(f"그때의 앱 주소: http://{last['ip'] or '?'}:{APP_PORT}/app")
     return 0
 
 

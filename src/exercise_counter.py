@@ -9,6 +9,7 @@
   - hysteresis   : down_th < up_th - 임계 사이 진동에서 카운트 폭발 차단
   - 연속 샘플     : 튄 값 하나로 상태가 바뀌지 않게 함
   - max_gap_ms   : 검출이 오래 끊긴 rep은 무효
+  - min_rep_ms   : 사람이 할 수 없을 만큼 빨리 이어진 rep은 세지 않음
 
 기존 pose/scripts/squat_counter.py 패턴을 재사용. 종목별 임계값만 다름.
 """
@@ -28,6 +29,7 @@ class RepCounter:
     down_samples: int = 3        # 임계 아래가 이만큼 연속돼야 DOWN (튄 값 1개 차단)
     up_samples: int = 2          # 임계 위가 이만큼 연속돼야 UP
     max_gap_ms: float = 1000.0   # 검출이 이보다 오래 끊기면 진행 중인 rep 무효
+    min_rep_ms: float = 800.0    # 직전에 센 rep과 이보다 가까우면 세지 않음
     need_up_first: bool = False  # 시작 자세(UP)를 확인한 뒤에만 센다 (스쿼트)
 
     # 선 자세 자동 보정 (스쿼트): 카메라 높이·거리에 따라 선 자세가 130도로도 160도로도
@@ -44,7 +46,9 @@ class RepCounter:
     _run: int = 0
     _armed: bool = False
     _last_valid_ms: Optional[float] = None
+    _last_rep_ms: Optional[float] = None
     n_aborted: int = 0
+    n_too_fast: int = 0
 
     state: str = "UP"
     reps: int = 0
@@ -102,6 +106,11 @@ class RepCounter:
         if self._run >= self.up_samples and (now_ms - self.last_transition_ms) >= self.min_dwell_ms:
             self.state, self._run = "UP", 0
             self.last_transition_ms = now_ms
+            if self._last_rep_ms is not None and now_ms - self._last_rep_ms < self.min_rep_ms:
+                self.n_too_fast += 1
+                self.min_angle_in_down = None
+                return None
+            self._last_rep_ms = now_ms
             self.reps += 1
             self.last_rep_min_angle = self.min_angle_in_down
             min_now = self.min_angle_in_down if self.min_angle_in_down is not None else angle_deg
@@ -129,14 +138,18 @@ class RepCounter:
             up = min(up, max(lo + 0.65 * (self._base - lo), lo + 25.0))
         return min(self.down_th, self._base - self.drop_down), up
 
-    def reset(self):
+    def rebase(self):
+        """횟수는 두고, 진행 중이던 rep과 선 자세 기준만 버린다 (사람이 새로 나타났을 때)."""
         self._hist.clear()
-        self._base = self._seated_ms = None
+        self._base = self._seated_ms = self._last_valid_ms = self._last_rep_ms = None
         self.state = "UP"
-        self.reps = 0
-        self._run, self._armed, self._last_valid_ms, self.n_aborted = 0, False, None, 0
+        self._run, self._armed = 0, False
         self.last_transition_ms = 0.0
         self.min_angle_in_down = None
+
+    def reset(self):
+        self.rebase()
+        self.reps = self.n_aborted = self.n_too_fast = 0
         self.deepest_overall = None
         self.last_rep_min_angle = None
 
@@ -146,6 +159,7 @@ class RepCounter:
             "state": self.state,
             "reps": self.reps,
             "aborted": self.n_aborted,
+            "too_fast": self.n_too_fast,
             "stand_deg": round(self._base, 1) if self._base is not None else None,
             "deepest_overall_deg": round(self.deepest_overall, 1) if self.deepest_overall is not None else None,
             "last_rep_min_deg": round(self.last_rep_min_angle, 1) if self.last_rep_min_angle is not None else None,
@@ -159,7 +173,7 @@ def SquatCounter(down_th: float = 110.0, up_th: float = 140.0,
     """엉덩이 높이에서 환산한 무릎 각도(angles.SquatDepth) 기반.
     down<110 → 앉음, up>140 → 일어섬. 무릎 손상 방지 위해 ATG(<75)는 카운트로만."""
     return RepCounter(down_th=down_th, up_th=up_th, name="squat", min_dwell_ms=min_dwell_ms,
-                      need_up_first=True, adaptive=True, down_samples=2)
+                      need_up_first=True, adaptive=True, down_samples=2, min_rep_ms=1000.0)
 
 
 def OverheadPressCounter(down_th: float = 60.0, up_th: float = 140.0,

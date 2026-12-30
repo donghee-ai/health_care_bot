@@ -30,6 +30,12 @@
 #                  다시 재조립해서 반전되면 1로 되돌릴 것.
 #   YAW_SIGN       기본 1. 좌/우 뒤집힘이 생기면 이쪽을 -1로.
 #   HTTP_PORT      기본 8080
+#   HCB_OPERATOR_PIN  운영자 PIN. 미지정이면 ~/.config/health_care_bot/operator_pin을 쓰고,
+#                  파일도 없으면 6자리 무작위로 만든다. 확인: cat ~/.config/health_care_bot/operator_pin
+#   AUTO_RESET_S   사람이 이만큼(초) 안 보이면 횟수 자동 초기화. 기본 30, 0이면 끔
+#
+# 종료 코드: 3=카메라 프레임 없음, 4=추론 오류 반복. systemd 유닛(provision/health-care-bot.service)이
+# 다시 실행하면 카메라 노드도 다시 찾는다.
 #
 # 예: PITCH_SIGN=1 bash docker/run.sh   (재조립 전 예전 방향으로 되돌릴 때)
 #
@@ -139,7 +145,7 @@ echo "    sign   : yaw=${YAW_SIGN} pitch=${PITCH_SIGN} $([ "${PITCH_SIGN}" == "-
 echo "    http   : http://0.0.0.0:${HTTP_PORT}/"
 if [ ! -e "${CAMERA_DEV}" ]; then
     echo
-    echo "  !! 카메라 노드 ${CAMERA_DEV} 가 없습니다 - 컨테이너가 즉시 종료됩니다."
+    echo "  !! 카메라 노드 ${CAMERA_DEV} 가 없습니다 - 30초 동안 기다린 뒤 종료 코드 3으로 끝납니다."
     echo "     노드 번호는 부팅마다 바뀝니다. 확인: v4l2-ctl --list-devices"
 fi
 if [ ! -e "${SERIAL_DEV}" ]; then
@@ -152,10 +158,24 @@ echo
 SERIAL_ARG=()
 [ -e "${SERIAL_DEV}" ] && SERIAL_ARG=(--serial "${SERIAL_DEV}")
 
-# 운영자 PIN - 지정하지 않으면 app_state.py의 기본값(1234)을 쓴다
-#   HCB_OPERATOR_PIN=8317 bash docker/run.sh
-PIN_ARG=()
-[ -n "${HCB_OPERATOR_PIN:-}" ] && PIN_ARG=(-e "HCB_OPERATOR_PIN=${HCB_OPERATOR_PIN}")
+# 운영자 PIN - 저장소 밖에 0600으로 한 번 만들어 계속 쓴다. 로그에는 값을 찍지 않는다
+PIN_FILE="${HOME}/.config/health_care_bot/operator_pin"
+if [ -z "${HCB_OPERATOR_PIN:-}" ]; then
+    if [ ! -s "${PIN_FILE}" ]; then
+        mkdir -p -m 700 "$(dirname "${PIN_FILE}")"
+        (
+            umask 077
+            n="$(od -An -N4 -tu4 /dev/urandom | tr -d ' \n')"
+            printf '%06d\n' "$((n % 1000000))" > "${PIN_FILE}.tmp"
+        )
+        mv "${PIN_FILE}.tmp" "${PIN_FILE}"
+        echo "==> 운영자 PIN을 새로 만들었습니다"
+    fi
+    chmod 600 "${PIN_FILE}"
+    HCB_OPERATOR_PIN="$(tr -d '[:space:]' < "${PIN_FILE}")"
+    echo "    pin    : cat ${PIN_FILE}"
+fi
+export HCB_OPERATOR_PIN     # 값은 환경으로만 넘긴다 (docker 명령줄에 쓰면 ps에 보인다)
 
 exec docker run --rm "${TTY_ARGS[@]}" \
     --name "${CONTAINER_NAME}" \
@@ -164,7 +184,7 @@ exec docker run --rm "${TTY_ARGS[@]}" \
     "${DEV_ARGS[@]}" \
     -v "${PROJECT_ROOT}:/work" \
     -w /work \
-    "${PIN_ARG[@]}" \
+    -e HCB_OPERATOR_PIN \
     "${IMAGE_FULL}" \
     python3 -u /work/src/main.py \
         /work/models/movenet_thunder_int8.tflite \
@@ -173,4 +193,5 @@ exec docker run --rm "${TTY_ARGS[@]}" \
         "${SERIAL_ARG[@]}" \
         --yaw-sign "${YAW_SIGN}" \
         --pitch-sign "${PITCH_SIGN}" \
+        --auto-reset-s "${AUTO_RESET_S:-30}" \
         --serve "${HTTP_PORT}"

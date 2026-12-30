@@ -104,9 +104,12 @@ cd ~/health_care_bot
 bash docker/run.sh                    # 카메라/서보 노드 자동 탐색 + 기동
 ```
 
-접속: `http://192.168.0.50:8080/app` (PTZ 조작까지 바로 됨 — 공유 제어권)
+접속: `http://192.168.0.50:8080/app` (종목 변경과 초기화는 바로 됨. 경비 모드·카메라 조작·사진은 PIN)
 
 중지: `docker stop health-care-bot`
+
+운영자 PIN 확인: `cat ~/.config/health_care_bot/operator_pin` (`run.sh`가 처음에 무작위로 만든다).
+부팅 자동 시작은 유닛 파일만 있고 설치하지 않았다: [`docs/07_runbook.md`](docs/07_runbook.md) §3-5
 
 > **실행 전 확인** — `/dev/videoN`·`/dev/ttyACM*` 번호는 **부팅마다 바뀐다.**
 > `run.sh`가 이름으로 자동 탐색하지만, 기동 로그의 `camera:` / `serial:` 줄을 꼭 볼 것.
@@ -133,8 +136,8 @@ sudo tailscale funnel --https=443 off   # 다 보여준 뒤 반드시 끌 것
 접속(외부): `https://<기기이름>.<tailnet>.ts.net/app` — 실제 주소는 기기에서 `tailscale status`로 확인(공개 리포라 적지 않는다)
 접속(Tailscale 기기끼리, Funnel 없이): UNO Q의 Tailscale IP로 직접 (`tailscale ip -4`로 확인)
 
-> **이 앱은 PIN(기본 `1234`) 하나 말고 실질적 인증이 없다.** Funnel이 켜진 동안엔 그
-> 링크를 아는 누구나 카메라·PTZ·경비모드 사진을 볼 수 있다 — 데모 보여줄 때만
+> **영상, 종목 변경, 초기화에는 인증이 없다.** Funnel이 켜진 동안엔 그 링크를 아는 누구나
+> 카메라 영상을 볼 수 있다(카메라 조작과 경비 모드 사진은 PIN 필요) — 데모 보여줄 때만
 > 켰다 끄는 용도로 쓸 것, 상시 노출 금지.
 >
 > **뷰어(스트림 접속자)가 늘수록 FPS가 떨어진다** — 뷰어 0명 ~11.3 FPS, 1명 ~10,
@@ -179,6 +182,7 @@ health_care_bot/
 │   ├── pose_utils.py           keypoint 상수 / letterbox / 중심점 헬퍼 / draw
 │   ├── angles.py               SquatDepth, knee_angle, shoulder_elev_angle, pick_angle
 │   ├── exercise_counter.py     RepCounter + Squat/OverheadPress/LateralRaise
+│   ├── workout.py              사람 확인 + 횟수 + 초기화
 │   ├── ptz_controller.py       PTZ 추적 + 손실 복구 + 서보 직결
 │   ├── st3215_bus.py           ST3215 프로토콜 저수준 드라이버
 │   ├── http_server.py          MJPEG + stats.json + /api/* + /app + /captures/* 서빙
@@ -197,6 +201,7 @@ health_care_bot/
 │   ├── Dockerfile              Ubuntu 22.04 + python3.10 + ai-edge-litert + pyserial
 │   ├── requirements.txt
 │   └── run.sh                  빌드 + 실행 (카메라/시리얼 노드 자동 탐색, tty 유무 감지, PITCH_SIGN/YAW_SIGN 지원)
+├── provision/                  와이파이 설정, 부팅 자동 시작 유닛 (설치 안 함)
 ├── models/movenet_thunder_int8.tflite
 ├── scripts/                    벤치·도구 (런타임 아님)
 │   ├── calibrate_st3215.py     중앙 재캘리브레이션 / 긴급정지
@@ -254,6 +259,8 @@ health_care_bot/
 | `--overhead-down-th` / `--overhead-up-th` | 60 / 140 | 숄더프레스 임계 |
 | `--lateral-down-th` / `--lateral-up-th` | 35 / 80 | 레터럴 임계 |
 | `--min-dwell-ms` | `200` | 상태 전환 후 최소 유지 시간 |
+| `--auto-reset-s` | `30` | 사람이 이만큼(초) 안 보이면 횟수 자동 초기화. 0=끄기. `run.sh`는 `AUTO_RESET_S` |
+| `--camera-timeout` | `30` | 카메라 프레임이 이만큼(초) 없으면 종료 코드 3으로 끝냄 |
 | `--idle-skip-draw` | off | 스트림 뷰어 0명이면 그리기+인코딩 skip (연산 집중 모드) |
 | `--pitch-target-y` / `--pitch-deadzone` | 0.62 / 0.20 | 하체(스쿼트) 프레이밍 |
 | `--frame-out-grace` | `15` | 미검출 N프레임 후 LOST 표시 |
@@ -278,13 +285,11 @@ PTZ 파라미터의 의미와 튜닝 지침: [`docs/03_algorithm_ptz_tracking.md
 - **ST3215는 공장 출하 ID가 모두 1** — 체인에 물리기 전에 낱개로 yaw=1/pitch=2를
   나눠 기록해야 한다. ID 변경은 **즉시 반영**된다("전원 재투입 필요"라는 일반 SDK
   문구와 다름): [`docs/issues/2026-07-16_01`](docs/issues/2026-07-16_01_servo_id_change_takes_effect_immediately.md)
-- **HTTP는 인증이 없다.** 운영자 mutation만 PIN 기반 제어권 lock으로 막혀 있고
-  조회·스트림은 무인증이다. **로컬 LAN 외부 노출 금지.** 기본 PIN은 `1234`이고
-  **코드 수정 없이 `HCB_OPERATOR_PIN` 환경변수로 바꾼다**(`docker/run.sh`가 컨테이너로
-  전달한다). 시연 전 교체 권장:
-  `HCB_OPERATOR_PIN=8317 bash docker/run.sh`
-  바꾸면 `/app`이 접속 시 PIN을 한 번 물어보고 브라우저에 기억한다(기본값이면 안 묻는다). **Tailscale Funnel(§3.2)도 이 규칙에서 예외가 아니다** —
-  켜져 있는 동안엔 인터넷 전체에 무인증으로 노출되는 것과 같으니 데모 끝나면
+- **영상과 상태는 인증 없이 보인다.** 관람객은 종목 변경과 횟수 초기화만 할 수 있고, 경비 모드·카메라
+  직접 조작·촬영·사진 보기는 운영자 PIN이 필요하다. **로컬 LAN 외부 노출 금지.** PIN은
+  `docker/run.sh`가 `~/.config/health_care_bot/operator_pin`에 무작위로 만들며, 환경변수
+  `HCB_OPERATOR_PIN`이 없으면 운영자 기능이 잠긴다. **Tailscale Funnel(§3.2)도 이 규칙에서 예외가 아니다** —
+  켜져 있는 동안엔 인터넷 전체에 영상이 노출되는 것과 같으니 데모 끝나면
   반드시 끌 것.
 - **UNO Q는 USB 호스트 VBUS가 꺼져 있다** — 버스파워 허브/장치는 인식되지 않는다.
   **셀프파워(외부전원) USB 허브 필수.** 카메라·서보가 *둘 다* 안 잡히면 개별 장치가

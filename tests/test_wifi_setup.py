@@ -173,6 +173,30 @@ class Flow(Base):
         self.until(lambda: self.ap_up() and self.state()["error"])
         self.assertIn("시간 안에", self.state()["error"])
 
+    def test_dhcp_failure_is_not_a_password_error(self):
+        cases = {"stuck": {"stuck": "70 (connecting (getting IP configuration))"},
+                 "reason": {"reason": "5 (IP configuration could not be reserved)"}}
+        for name, extra in cases.items():
+            with self.subTest(name):
+                self.world(networks=[net("HOME", "oldpassword"), net("NODHCP", "password1", mode="timeout", **extra)],
+                           stuck="", reason="")
+                p = self.start_ap()
+                self.apply("NODHCP", "password1")
+                self.until(lambda: self.ap_up() and self.state()["error"])
+                self.assertIn("IP 주소를 받지 못했습니다", self.state()["error"])
+                self.assertIn("비밀번호 문제는 아닙니다", self.state()["error"])
+                self.assertEqual(sorted(self.names()), sorted(["hb-setup", HOME["name"]]))
+                self.assert_home_untouched()
+                self.assertEqual(self.launch("stop").wait(15), 0)
+                p.wait(5)
+
+    def test_auth_stall(self):
+        self.world(networks=[net("AUTH", "password1", mode="timeout", stuck="60 (connecting (need authentication))")])
+        self.start_ap()
+        self.apply("AUTH", "password1")
+        self.until(lambda: self.ap_up() and self.state()["error"])
+        self.assertIn("비밀번호를 확인", self.state()["error"])
+
     def test_network_not_found(self):
         self.start_ap()
         self.apply("NOWHERE", "password1", hidden=True)
@@ -361,6 +385,9 @@ class Web(Base):
         self.assertIn("이대로 사용하기", page)
         self.assertIn('href="http://127.0.0.1:8080/app"', page)
         self.assertIn(".local:8080/app", page)
+        self.assertEqual(page.count("http://IP주소:8080/app"), 2)       # IP로 여는 방법이 .local보다 먼저다
+        for part in page.split("<ol>")[1:]:
+            self.assertLess(part.index("http://IP주소"), part.index(".local:8080/app"))
         self.assertNotRegex(page, r"__[A-Z_]+__")
         self.assertNotRegex(page, r"(src|href)=\"https?://(?!127\.0\.0\.1:8080|[\w-]+\.local:8080)")
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])

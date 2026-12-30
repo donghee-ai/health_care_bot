@@ -99,7 +99,7 @@ bash docker/run.sh --shell          # 디버그 셸로 진입
 
 | 대상 | URL |
 |---|---|
-| 웹앱 (뷰어=운영자, 공유 제어권) | `http://192.168.0.50:8080/app` |
+| 웹앱 (종목 변경·초기화는 누구나, 나머지는 PIN) | `http://192.168.0.50:8080/app` |
 | 디버그 페이지 (스트림 + 원본 stats) | `http://192.168.0.50:8080/` |
 
 ### 3-1. `run.sh`가 해주는 것
@@ -110,6 +110,7 @@ bash docker/run.sh --shell          # 디버그 셸로 진입
 3. **시리얼 노드 자동 탐색** — `/dev/ttyACM*` → `/dev/ttyUSB*` 순
 4. `--net host`, `-v $PWD:/work`, 찾은 노드만 `--device`로 전달
 5. 노드가 없으면 눈에 띄는 경고 블록 출력
+6. 운영자 PIN 준비 (§3-6)
 
 ### 3-2. 기동 로그에서 반드시 볼 것
 
@@ -135,6 +136,16 @@ bash docker/run.sh > /tmp/hcb_run.log 2>&1     # 캡처해서 원인 확인
 `run.sh`는 `-it`라 비대화형 SSH에서는 안 붙는다. 백그라운드로 오래 돌릴 때는 `screen`
 세션(관례상 이름 `hcb`)을 쓰거나 `docker run -d`로 직접 띄운다.
 
+| 종료 코드 | 뜻 |
+|---|---|
+| 0 | `docker stop`, Ctrl+C |
+| 3 | 카메라 프레임이 30초 동안 없음 (`--camera-timeout`) |
+| 4 | 프레임 처리가 연속 10번 실패 |
+
+카메라가 빠지면 프로그램이 1초마다 다시 열어 본다. 그동안 앱에는 `카메라 확인 필요`가 뜬다. 30초 안에
+돌아오지 않으면 코드 3으로 끝난다. 다시 꽂은 카메라의 노드 번호가 바뀌면 컨테이너 안에서는 열 수 없으므로,
+**§3-5의 서비스로 다시 실행해야 완전히 회복된다.** 가짜 카메라로만 시험했고 실제로 뽑아 보지는 않았다.
+
 ### 3-4. 중지
 
 ```bash
@@ -142,6 +153,54 @@ docker stop health-care-bot
 ```
 
 > **세션을 끝낼 때 꼭 내릴 것.** 켜둔 채 두면 카메라 ON + 서보 torque ON 상태가 유지된다.
+
+### 3-5. 부팅 자동 시작 (설치 안 함)
+
+`provision/health-care-bot.service`는 파일만 만들어 두었다. **설치에는 동희 승인과 sudo 비밀번호가
+필요하고, 실기 확인 전이다.** 부팅할 때 `docker/run.sh`를 실행하고, 0이 아닌 코드로 끝나면 5초 뒤 다시
+실행한다. 와이파이 유닛(`health-care-bot-wifi.service`, [`10`](10_wifi_setup.md) §6)과 서로 기다리지
+않으므로 하나만 설치해도 된다. 와이파이가 없어 AP가 켜진 상태에서도 앱은 `http://10.42.0.1:8080/app`으로 열린다.
+
+```bash
+cd ~/health_care_bot
+
+# 1. 먼저 확인
+id -nG | grep -w docker                       # arduino가 docker 그룹이어야 함
+docker image inspect health-care-bot:22.04 > /dev/null && echo 이미지 있음   # 없으면 run.sh를 한 번 실행
+tailscale funnel status                       # 켜져 있으면 앱이 부팅마다 인터넷에 공개된다. 꺼져 있어야 함
+docker stop health-care-bot                   # 손으로 띄운 것이 있으면 내린다
+
+# 2. 설치
+sudo install -m 644 provision/health-care-bot.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now health-care-bot
+# 와이파이 유닛도 쓰려면 10번 문서 6절의 권한 확인을 거친 뒤 같은 방법으로 설치한다
+
+# 3. 확인
+systemctl status health-care-bot
+journalctl -u health-care-bot -f
+
+# 해제
+sudo systemctl disable --now health-care-bot
+sudo rm /etc/systemd/system/health-care-bot.service
+sudo systemctl daemon-reload
+```
+
+- 설치한 뒤에는 `run.sh`를 손으로 실행하지 않는다. 다시 시작은 `sudo systemctl restart health-care-bot`.
+- `docker stop health-care-bot`으로 내리면 정상 종료라 다시 켜지지 않는다. 다음 부팅에는 켜진다.
+- 이 유닛은 Funnel을 켜거나 끄지 않는다. 다만 `funnel --bg`로 켠 설정은 재부팅 뒤에도 남는다.
+
+### 3-6. 운영자 PIN
+
+`run.sh`가 처음 실행될 때 6자리 PIN을 무작위로 만들어 `~/.config/health_care_bot/operator_pin`에 0600으로
+저장하고 계속 쓴다. 로그에는 값이 나오지 않는다.
+
+```bash
+cat ~/.config/health_care_bot/operator_pin            # 확인
+rm ~/.config/health_care_bot/operator_pin             # 바꾸기: 지우고 다시 실행하면 새로 만든다
+```
+
+한 번만 다른 값을 쓰려면 `HCB_OPERATOR_PIN` 환경변수를 준다. PIN을 화면이나 저장소에 적어 두지 않는다.
 
 ## 4. 개발 PC 실행
 
@@ -176,6 +235,7 @@ py -3.14 scripts/ptz_camera_track.py --port COM9 --camera 0 --drive
 
 ```bash
 tar -czf - src | ssh arduino@192.168.0.50 'cd ~/health_care_bot && rm -rf src && tar -xzf -'
+# 실행 스크립트나 유닛도 바뀌었으면 docker, provision, web/app을 같이 보낸다
 ```
 
 ### 5-2. adb (USB 연결 시) — 순서가 정해져 있다
@@ -223,7 +283,8 @@ scp web/app/index.html arduino@192.168.0.50:~/health_care_bot/web/app/index.html
 **React 없이 Fluid를 그대로 열 수 있다**:
 
 ```bash
-python scripts/mock_serve.py     # http://localhost:8090/app  ← Fluid가 그대로 뜬다
+python scripts/mock_serve.py     # http://localhost:8090/app  ← Fluid가 그대로 뜬다. 이번 실행의 PIN을 출력한다
+python scripts/mock_serve.py --freeze-at 15 --leave-at 60    # 카메라 멈춤과 사람이 나간 상황
 ```
 
 > `mock_serve.py`는 2026-07-26 pushup 제거 이후 `PushupCounter`를 import해 실행 즉시
@@ -255,12 +316,12 @@ sudo tailscale funnel --https=443 off   # 끝나면 반드시 끈다
 Tailscale 기기끼리는 Funnel 없이 Tailscale IP로 직접 붙는다(`tailscale ip -4`로 확인).
 
 > **Funnel 주소와 Tailscale IP는 문서에 적지 않는다.** 이 리포는 공개라, 실제 주소가
-> 적혀 있으면 Funnel을 켜는 순간 그 주소를 아는 누구나 접속을 시도할 수 있다. 조회·스트림은
-> 무인증이고 PIN은 평문 하드코딩이다([`02`](02_http_api_and_stats.md) §6). 주소는 그때그때
+> 적혀 있으면 Funnel을 켜는 순간 그 주소를 아는 누구나 접속을 시도할 수 있다. 영상과
+> 상태는 무인증이다([`02`](02_http_api_and_stats.md) §6). 주소는 그때그때
 > 기기에서 확인해 쓸 것.
 
-> 🚨 **Funnel은 이 서버를 공개 인터넷에 그대로 연다.** 조회·스트림은 무인증이고 PIN은
-> 평문 하드코딩이며 데모 페이지는 사실상 무인증 조작이다([`02`](02_http_api_and_stats.md) §6).
+> 🚨 **Funnel은 이 서버를 공개 인터넷에 그대로 연다.** 영상, 종목 변경, 초기화가
+> 무인증이다([`02`](02_http_api_and_stats.md) §6).
 > **켠 채로 두지 말 것.**
 >
 > 프론트는 API 주소를 `location.origin`으로 쓴다 — 포트를 하드코딩하면 Funnel(외부 포트가
@@ -286,7 +347,7 @@ rm ~/health_care_bot/captures/*.jpg          # 사진만 비우기 (로그는 �
 
 ## 10. 세션 종료 체크리스트
 
-- [ ] `docker stop health-care-bot` (카메라·서보 torque 해제)
+- [ ] `docker stop health-care-bot` (서비스를 설치했으면 `sudo systemctl stop health-care-bot`) (카메라·서보 torque 해제)
 - [ ] 서보를 손으로 옮겼거나 재조립했으면 [`06`](06_hardware_calibration.md) §4 절차
 - [ ] 작업 내용을 `docs/history/`에 기록 (**커밋 전에 히스토리 먼저** — 프로젝트 관례)
 - [ ] 새로 밟은 함정이 있으면 `docs/issues/`에 한 파일로 추가

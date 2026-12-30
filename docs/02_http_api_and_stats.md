@@ -24,8 +24,10 @@ POST /api/session/start | pause | resume | reset | finish
 ```
 
 - 서버: `http.server` + `ThreadingMixIn`, `0.0.0.0:8080`, 백그라운드 스레드.
-- `GET`은 전부 **무인증**. `POST`는 전부 **제어권 lock 필요**(claim/heartbeat/release 제외).
-- 응답에 `Access-Control-Allow-Origin: *`이 붙어 다른 오리진에서도 붙을 수 있다.
+- **누구나**: 화면, 영상, `stats.json`, 운동 3종 사이의 종목 변경, 횟수 초기화.
+- **제어권(PIN) 필요**: 경비 모드 켜고 끄기, 카메라 조작, 촬영, 사진 보기, 세션 시작·정지·종료.
+- CORS 헤더를 보내지 않는다. `POST`는 `Content-Type: application/json`이 아니면 `415`다. 그래서
+  다른 사이트의 화면이 관람객 브라우저를 시켜 요청을 보낼 수 없다.
 
 ## 1. 엔드포인트
 
@@ -39,12 +41,13 @@ POST /api/session/start | pause | resume | reset | finish
 | POST | `/api/control/heartbeat` | `{client_id}` | 보유자만 |
 | POST | `/api/control/release` | `{client_id}` | 보유자만 |
 | POST | `/api/ptz` | `{client_id, command, delta_deg?, enabled?}` | 제어권 |
-| POST | `/api/mode` | `{client_id, mode}` | 제어권 |
+| POST | `/api/mode` | `{client_id?, mode}` | 운동 3종은 없음. `guard`로 가거나 `guard`에서 나올 때 제어권 |
 | POST | `/api/guard/capture-now` | `{client_id}` | 제어권 |
-| GET | `/api/guard/captures` | — | 없음 |
-| GET | `/captures/<file>` | — | 없음 |
+| GET | `/api/guard/captures` | — | 제어권 (`X-Client-Id` 헤더) |
+| GET | `/captures/<file>` | — | 제어권 (`X-Client-Id` 헤더) |
 | POST | `/api/session/start` | `{client_id, target_reps?}` | 제어권 |
-| POST | `/api/session/pause`\|`resume`\|`reset`\|`finish` | `{client_id}` | 제어권 |
+| POST | `/api/session/pause`\|`resume`\|`finish` | `{client_id}` | 제어권 |
+| POST | `/api/session/reset` | `{}` | 없음 |
 
 ### 1-0. 경비 모드 전용
 
@@ -55,7 +58,8 @@ POST /api/session/start | pause | resume | reset | finish
   `{time, ts_ms, file, manual?}`.
 - `/captures/<file>` — 실제 JPEG 서빙 (`captures/` 디렉토리, 경로 탈출 차단).
 
-**모든 POST body에 `client_id`가 필요하다.** 없거나 lock 보유자가 아니면
+제어권이 필요한 요청은 POST면 body의 `client_id`, 사진 GET이면 `X-Client-Id` 헤더로 확인한다.
+없거나 보유자가 아니면
 `403 {"ok": false, "error": "control_not_claimed"}`.
 
 ### 1-1. `/api/ptz` 명령
@@ -96,7 +100,8 @@ idle ──start──> running ──pause──> paused ──resume──> ru
   └──────────────────────── reset ───────────────────────────────────────────┘
 ```
 
-- `start`·`reset`은 **카운터 3개를 모두 리셋**한다.
+- `start`·`reset`은 **카운터 3개와 스쿼트 몸 기준을 모두 지운다.** HTTP 스레드는 요청만 남기고
+  메인 루프가 다음 프레임에서 지운다. 끝나면 `last_reset.id`가 1 늘어난다.
 - `pause`는 `running`이 아니면 `not_running`, `resume`은 `paused`가 아니면 `not_paused`.
 - `finish`는 활성 세션이 없으면 `no_active_session`. 성공 시 요약을 반환하고
   `session.last_finished`에 저장한다(결과 화면용).
@@ -104,21 +109,16 @@ idle ──start──> running ──pause──> paused ──resume──> ru
 
 ## 2. 제어권 모델
 
-```python
-_operator_pin = "1234"        # src/app_state.py 기본값. HCB_OPERATOR_PIN으로 덮어씀
-_CONTROL_LOCK_MS = 60_000     # claim 후 60초
-```
+- PIN은 `HCB_OPERATOR_PIN` 환경변수로만 받는다. 없거나 4자 미만이거나 예전 공개값 `1234`면 운영자
+  기능이 잠기고 `claim`은 `pin_not_set`을 돌려준다. 운동 기능은 그대로 된다.
+- `docker/run.sh`가 PIN을 만들고 넘긴다. 확인 방법: [`07_runbook.md`](07_runbook.md) §3-6.
+- `claim(client_id, pin)`: PIN이 맞으면 60초 제어권을 준다. 다른 기기가 쥐고 있어도 **PIN을 아는 쪽이
+  넘겨받는다.** `client_id`는 16자 이상이어야 한다(`bad_client_id`).
+- 같은 주소에서 연속 5번 틀리면 60초 동안 맞는 PIN도 받지 않는다(`too_many_attempts`, `retry_after_s`).
+- `heartbeat(client_id)`: 보유자면 60초 연장. 아니면 `not_holder`. `release(client_id)`: 해제.
+- 제어권은 프로세스 메모리에만 있어 재시작하면 사라진다.
 
-- `claim(client_id, pin)` — PIN이 맞고, **다른 client가 유효한 lock을 쥐고 있지 않으면**
-  획득. 아니면 `locked_by_other`.
-- `heartbeat(client_id)` — 보유자면 60초 연장. 아니면 `not_holder`.
-- `release(client_id)` — 보유자면 해제.
-- lock은 프로세스 메모리에만 있어 **재시작 시 사라진다**(좀비 lock이 안 남는 게 안전).
-
-> **현재 데모 페이지는 모든 클라이언트가 `client_id="hcb-demo"`를 공유**하도록 만들어져
-> 있다. 즉 PIN 입력 없이 **접속한 누구나 조종**하고 마지막 명령이 이긴다. 의도된 시연
-> 편의이며, 격리가 필요하면 기기별 랜덤 `client_id` + PIN UI로 바꿔야 한다.
-> 상세: [`05_web_ui_fluid.md`](05_web_ui_fluid.md) §5
+`client_id`는 제어권을 증명하는 열쇠다. 브라우저가 무작위로 만들고, `stats.json`에는 내보내지 않는다.
 
 ## 3. `stats.json` 스키마
 
@@ -136,11 +136,18 @@ _CONTROL_LOCK_MS = 60_000     # claim 후 60초
   "person_center_norm": [0.51, 0.62],   // (x, y) 정규화 — 추적점과 별개
   "squat":    { "name": "squat", "state": "UP", "reps": 7,
                 "aborted": 0,              // 끊김 등으로 무효가 된 rep
+                "too_fast": 0,             // 너무 빨리 이어져 세지 않은 rep
                 "stand_deg": 158.0,        // 추정한 선 자세 (스쿼트만, 나머지는 null)
                 "deepest_overall_deg": 88.1, "last_rep_min_deg": 92.4,
                 "current_down_min_deg": null,
                 "thresholds_deg": { "down": 110.0, "up": 140.0 } },
   "overhead": { ... }, "lateral": { ... },   // 같은 형태, 항상 셋 다 존재
+  "person": { "present": true, "score": 0.78,  // 사람 확인 결과. present일 때만 센다 (04 §3-3)
+              "absent_s": 0.0,             // 사람이 안 보인 시간
+              "auto_reset_in_s": null },   // 자동 초기화까지 남은 초. 지울 횟수가 없으면 null
+  "last_reset": { "id": 3, "reason": "button|auto|null" },
+  "camera": { "state": "ok|starting|stale", "frame_age_ms": 90 },   // 3초 넘게 새 프레임이 없으면 stale
+  "camera_opens": 1, "frame_errors": 0,    // 카메라를 연 횟수, 처리 중 오류가 난 프레임 수
   "ptz": {
     "enabled": true, "state": "in_frame|edge|lost", "locked": false,
     "track_mode": "lower|upper|guard",     // 현재 추적 프레이밍 (03 §2)
@@ -169,10 +176,11 @@ _CONTROL_LOCK_MS = 60_000     # claim 후 60초
                  "started_at_ms": null, "paused_elapsed_ms": 0.0,
                  "pause_started_ms": null, "last_finished": null,
                  "elapsed_ms": 0 },
-    "control": { "locked": true, "locked_by": "hcb-demo", "lock_remaining_ms": 42000 },
+    "control": { "locked": true, "pin_set": true, "lock_remaining_ms": 42000 },
     "guard": { "active": false, "armed": false, "arm_remaining_ms": 0,
                "capture_count": 0, "last_capture_ms": null },
-    "viewer_count": 1
+    "viewer_count": 1,
+    "boot_id": "9f2c11ab"          // 프로그램을 켤 때마다 바뀜. 앱이 영상을 다시 연결하는 데 쓴다
   }
 }
 ```
@@ -194,6 +202,10 @@ _CONTROL_LOCK_MS = 60_000     # claim 후 60초
 ```
 
 ## 4. 필드를 읽을 때의 함정
+
+- **카메라가 멈추면 마지막 값이 그대로 남는다.** `camera.state`가 `stale`이면 나머지 값은 옛것이다.
+- **`angle_deg.used`는 사람이 없어도 나올 수 있다.** 원인을 찾으려고 남겨 둔 값이며, 세는 데는
+  `person.present`일 때만 쓴다.
 
 - **`cpu_percent`의 첫 응답은 항상 `null`이다** — `/proc/stat`은 부팅 이후 누적값이라
   직전 샘플과의 차분이 필요하다. 프론트는 이때 `—`를 표시해야 한다.
@@ -228,12 +240,11 @@ _CONTROL_LOCK_MS = 60_000     # claim 후 60초
 
 ## 6. 보안 모델 (한계를 분명히)
 
-- 위협 모델은 "관람객이 남이 조작 중인 PTZ를 실수로 건드림" 수준이다. 악의적 공격자를
-  가정하지 않았다.
-- 조회·스트림은 무인증이고, PIN은 평문이며(기본 `1234` — `HCB_OPERATOR_PIN`
-  환경변수로 덮어쓴다), 현재 데모 페이지 구성에서는
-  조작까지 사실상 무인증이다.
-- **기본 전제는 로컬 LAN 전용이다.** 시연 전 PIN 교체 권장.
+- 막으려는 것은 관람객의 오조작, 다른 관람객의 사진 열람, PIN 추측이다. 같은 와이파이의 통신을
+  엿보는 공격자는 막지 못한다. HTTP라서 PIN과 `client_id`가 암호화되지 않는다.
+- **영상과 `stats.json`은 여전히 누구나 본다.** 경비 모드의 실시간 영상도 마찬가지다.
+- 횟수 초기화와 종목 변경은 같은 와이파이의 누구나 할 수 있다. 의도한 동작이다.
+- **기본 전제는 로컬 LAN 전용이다.**
 - **예외: Tailscale Funnel**(`README.md` §3.2)을 켜면 이 서버가 그대로 공개 인터넷에
-  노출된다. 위 무인증 특성이 하나도 바뀌지 않은 채 외부로 열리는 것이므로, **보여줄 때만
+  노출된다. 영상, 종목 변경, 초기화가 인터넷의 누구에게나 열리는 것이므로, **보여줄 때만
   켜고 끝나면 반드시 끈다**(`sudo tailscale funnel --https=443 off`).

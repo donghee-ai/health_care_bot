@@ -24,8 +24,8 @@ from enum import Enum
 from typing import Optional
 
 from pose_utils import (
-    KP, knee_center_normalized, hip_center_normalized, person_center_normalized,
-    shoulder_center_normalized,
+    knee_center_normalized, hip_center_normalized, person_center_normalized,
+    shoulder_center_normalized, person_score,
 )
 
 try:
@@ -461,14 +461,6 @@ class PTZController:
                 return y0 + r * (y1 - y0), p0 + r * (p1 - p0)
         return h[-1][1], h[-1][2]
 
-    def _person_score(self, kp) -> float:
-        """머리·양어깨·양엉덩이·양무릎 중 상위 4개 신뢰도 평균. 상체나 다리만 보여도
-        사람으로 인정되게 한다 (잘려서 안 보이는 부위로 깎지 않는다)."""
-        s = [float(kp[:5, 2].max())] + [float(kp[KP[n], 2]) for n in
-             ("left_shoulder", "right_shoulder", "left_hip", "right_hip",
-              "left_knee", "right_knee")]
-        return sum(sorted(s)[-4:]) / 4.0
-
     def _observe(self, kp, h, w):
         """(ex, ey|None). x는 몸통 중심선, y는 보이는 부위마다 '그 부위가 있어야 할 높이'와
         비교한다. 부위가 바뀌어도 목표 높이가 같이 바뀌므로 pitch가 튀지 않는다."""
@@ -560,7 +552,7 @@ class PTZController:
         age_s = min(max((now_ms - cap_ms) / 1000.0, 0.0), 0.3)
 
         ex, ey = self._observe(kp, frame_h, frame_w)
-        self.person_score = round(self._person_score(kp), 3)
+        self.person_score = round(person_score(kp), 3)
         accepted = False
         if ex is not None:
             bearing = pan0 + self.yaw_sign * ex * self.coast_fov_deg

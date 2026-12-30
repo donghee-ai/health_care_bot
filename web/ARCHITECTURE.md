@@ -170,7 +170,7 @@ Pretendard 원본 2.0MB는 "QR 스캔 후 3초"(§2) 목표와 충돌해서,
 | 제약 | 이유 | 완화책 (미구현, 필요 시 추가) |
 |---|---|---|
 | 같은 WiFi/네트워크에 있어야 접속 가능 | §3 참고 — Bluetooth로도 안 풀리는 문제라 WiFi 유지 | `healthbot.local` mDNS(avahi), 또는 UNO Q 자체 핫스팟(hostapd) — `APP_PLAN.md` §5에 설계는 있으나 코드 미구현 |
-| PIN이 평문 하드코딩(`app_state.py::_operator_pin`) | 로컬 LAN 전용 전제, 시연용 최소 마찰 | 시연 전 값 교체 필수. 외부 노출 시나리오가 생기면 `.env` 분리 필요 |
+| PIN이 HTTP로 암호화 없이 오간다 | 로컬 LAN 전용 전제 | 값은 `docker/run.sh`가 무작위로 만들어 저장소 밖에 둔다. 외부 노출 시 HTTPS 필요 |
 | 500ms polling → 순간 상태는 최대 500ms 지연 | §5 참고, 현재 요구사항엔 충분 | FastAPI + SSE/WebSocket 전환 (`APP_PLAN.md` Phase 3) |
 | 세션/제어권 상태가 프로세스 재시작 시 소실 | in-memory, DB 없음 (§6) | 시연 성격상 허용 범위로 판단. 영속화 필요해지면 SQLite 검토 |
 | PTZ 직접 제어 지연 목표치(API 응답 100ms, 실제 서보 movement 시작 100–300ms)가 아직 미검증 | 실제 서보가 디바이스에 체결된 적이 없어 `APP_PLAN.md` §6.2/§14의 목표값을 그대로 문서화만 해둔 상태 — 실측 아님 | **추후 모터 실제 체결 후 재측정해서 이 문서와 `APP_PLAN.md` 수치를 갱신할 예정** |

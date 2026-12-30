@@ -134,6 +134,15 @@ def person_center_weighted(kp, frame_h, frame_w, conf_th=0.3, weights=None):
     )
 
 
+def person_score(kp) -> float:
+    """머리·양어깨·양엉덩이·양무릎 중 상위 4개 신뢰도 평균. 상체나 다리만 보여도
+    사람으로 인정되게 한다 (잘려서 안 보이는 부위로 깎지 않는다)."""
+    s = [float(kp[:5, 2].max())] + [float(kp[KP[n], 2]) for n in
+         ("left_shoulder", "right_shoulder", "left_hip", "right_hip",
+          "left_knee", "right_knee")]
+    return sum(sorted(s)[-4:]) / 4.0
+
+
 def draw_pose(image, kp, conf_th=0.3, highlight=None):
     """skeleton + keypoint dot + highlight (옵션: 강조할 keypoint index 목록)."""
     for a, b in SKELETON:

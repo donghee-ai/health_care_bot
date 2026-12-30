@@ -1,0 +1,25 @@
+# 부팅할 때 운동 앱(docker/run.sh)을 켜고, 오류로 끝나면 다시 켠다.
+# 설치에는 sudo와 동희 승인이 필요하다. 절차: docs/07_runbook.md 3-5절
+# Tailscale Funnel은 건드리지 않는다. 단, 켜 둔 Funnel이 있으면 이 앱이 인터넷에 공개된다.
+[Unit]
+Description=Health Care Bot exercise app
+Wants=docker.service
+After=docker.service
+# 카메라가 오래 빠져 있어도 포기하지 않는다
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=arduino
+WorkingDirectory=/home/arduino/health_care_bot
+# 정전 뒤 남은 같은 이름의 컨테이너를 치운다
+ExecStartPre=-/usr/bin/docker rm -f health-care-bot
+ExecStart=/bin/bash docker/run.sh
+ExecStop=-/usr/bin/docker stop -t 10 health-care-bot
+# docker stop으로 내리면 정상 종료(0)라서 다시 켜지 않는다
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

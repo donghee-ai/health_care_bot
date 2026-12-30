@@ -62,7 +62,8 @@ grabber.latest()            최신 프레임 (BGR, 640x480)
   ├─ select_counter(mode)   app_state.get_mode() → squat | overhead | lateral
   ├─ person_center_*()      stats/오버레이용 중심점 (PTZ 추적점과 별개)
   ├─ ptz.set_track_mode(exercise); ptz.update(kp, h, w, now_ms)
-  ├─ compute_angle() → counter.update(angle, now_ms) → rep 이벤트
+  ├─ workout.observe(person_score) 사람 확인, 자동 초기화 (04 §3-3)
+  ├─ compute_angle() → workout.count(angle) → rep 이벤트
   ├─ draw_pose()            스켈레톤 + 점 + 종목별 강조
   └─ update_live_state()    JPEG 인코딩(q=70) + stats dict 교체
 ```
@@ -108,7 +109,7 @@ FPS/각도/REPS/PTZ는 웹 UI가 `stats.json`으로 이미 표시하므로 `putT
 `http_server`는 추론 루프 객체를 **직접 import하지 않는다.** `main.py`가
 
 ```python
-init_app(ptz=ptz, squat_c=..., overhead_c=..., lateral_c=..., avg_fps_fn=...)
+init_app(ptz=ptz, workout=workout, avg_fps_fn=...)
 ```
 
 로 참조를 주입하고, 핸들러는 모듈 전역에 담긴 그 참조로만 접근한다. 덕분에 카메라·모델
@@ -120,7 +121,7 @@ init_app(ptz=ptz, squat_c=..., overhead_c=..., lateral_c=..., avg_fps_fn=...)
 
 | 상태 | 주인 | 수명 | 비고 |
 |---|---|---|---|
-| rep 카운터 3개 | `main.py` 지역 변수 | 프로세스 | HTTP에는 참조만 넘김. **3개가 항상 동시에 살아 있다** |
+| rep 카운터 3개, 스쿼트 몸 기준 | `Workout` | 프로세스 | **메인 루프만 고친다.** HTTP는 `request_reset()`으로 요청만 남긴다. 3개가 항상 동시에 살아 있다 |
 | 서보 목표각 `pan_deg`/`tilt_deg` | `PTZController` | 프로세스 | 서보의 실제 위치가 아니라 **우리가 명령한 각도**. 실제각은 매 프레임 따로 읽는다(`actual_pan_deg`) |
 | 추적 스무딩·복구 단계 | `PTZController` 내부 필드 | 프로세스 | 재검출 시 `_reset_recovery()`로 통째 취소 |
 | 세션(mode/status/target) | `app_state._session` | 프로세스 | DB 없음. 재시작 시 초기화 |
@@ -165,7 +166,8 @@ ptz_controller.update()      추적 판정 → 목표각(deg) 결정
 | 무엇이 없거나 실패 | 결과 | 기동 로그 |
 |---|---|---|
 | 모델 파일 | **즉시 종료** | `ERROR: model not found` |
-| 카메라 열기 실패 | **즉시 종료** | `ERROR: cannot open camera /dev/videoN` |
+| 카메라가 없거나 빠짐 | 1초마다 다시 열기. 앱에 `카메라 확인 필요`. 30초 뒤 **종료 코드 3** | `[cam] ...` |
+| 프레임 처리 중 오류 | 그 프레임만 버림. 연속 10번이면 **종료 코드 4** | `[error] 프레임 처리 오류` |
 | HTTP 포트 바인딩 실패 | **즉시 종료** | `ERROR: failed to start HTTP server` |
 | `--serial` 미지정 | PTZ **disabled** (추적 계산만) | `[ptz] serial_port 미지정 - disabled` |
 | pyserial 없음 | PTZ disabled | `[ptz] st3215_bus 사용 불가` |

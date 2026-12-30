@@ -76,6 +76,10 @@ elif rest[:2] == ["device", "show"]:
         p = next((p for p in w["profiles"] if p["uuid"] == w["active"]), None)
         if fields.startswith("IP4"):
             print("192.168.7.23/24")
+        elif fields == "GENERAL.REASON":
+            print(w.get("reason") or "0 (No reason given)")
+        elif w.get("stuck"):        # 접속이 끝나지 않고 어느 단계에 멈춘 상태
+            print("\n".join([w["stuck"], p["name"] if p else "", p["uuid"] if p else ""]))
         else:
             print("\n".join(["100 (connected)", p["name"], p["uuid"]] if p else ["30 (disconnected)", "", ""]))
 elif rest[:3] == ["device", "wifi", "list"]:
@@ -98,6 +102,7 @@ elif rest[:2] == ["connection", "delete"]:
     with World() as w:
         p = find(w, *rest[2:4])
         w["profiles"].remove(p)
+        w["stuck"] = ""
         if w["active"] == p["uuid"]:
             w["active"] = ""
 elif rest[:2] == ["connection", "modify"]:
@@ -119,6 +124,7 @@ elif rest[:2] == ["connection", "up"]:
         if not net:
             fail(4, "Connection activation failed: The Wi-Fi network could not be found")
         mode = net.get("mode")
+        w["stuck"], w["reason"] = net.get("stuck", ""), net.get("reason", "")
     if mode == "hang":
         (ROOT / "hanging").touch()
         time.sleep(60)

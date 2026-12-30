@@ -5,6 +5,7 @@ http_server.py의 API handler가 이 모듈의 함수를 호출해 상태를 읽
 스레드 안전을 위해 모든 접근은 전역 lock 하나로 직렬화한다 (호출 빈도가
 낮아 - 사람이 누르는 버튼 수준 - lock contention은 문제되지 않음).
 """
+import hmac
 import os
 import threading
 import time
@@ -13,14 +14,22 @@ import uuid
 _lock = threading.Lock()
 
 # === 운영자 제어권 lock ===
-# PIN은 데모 중 오조작 방지용이지 인증이 아니다 (docs/02 §6 보안 모델).
-# 공개 리포에 기본값이 박혀 있으므로 시연 전에는 HCB_OPERATOR_PIN으로 바꿀 것.
-# docker/run.sh가 이 환경변수를 컨테이너로 전달한다.
-_DEFAULT_OPERATOR_PIN = "1234"
-_operator_pin = os.environ.get("HCB_OPERATOR_PIN", "").strip() or _DEFAULT_OPERATOR_PIN
+# PIN은 HCB_OPERATOR_PIN 환경변수로만 받는다. docker/run.sh가 무작위로 만들어 넘긴다.
+# 없거나 예전에 공개된 값이면 운영자 기능을 잠근다 (운동은 그대로 된다).
+_operator_pin = os.environ.get("HCB_OPERATOR_PIN", "").strip()
+if len(_operator_pin) < 4 or _operator_pin == "1234":
+    _operator_pin = ""
+    print("[app] HCB_OPERATOR_PIN이 없거나 쓸 수 없는 값이라 운영자 기능을 잠급니다", flush=True)
+# client_id는 제어권을 증명하는 열쇠다. 짧으면 추측할 수 있고, stats.json에 내보내면 누구나 쓸 수 있다
+_MIN_CLIENT_ID = 16
 _control_client_id = None
 _control_expires_ms = 0.0
 _CONTROL_LOCK_MS = 60_000.0
+
+# PIN 무차별 대입 늦추기: 같은 주소에서 연속으로 틀리면 잠시 막는다
+PIN_MAX_FAILS = 5
+PIN_BLOCK_S = 60.0
+_pin_fails = {}     # 주소 -> [연속 실패 수, 마지막 실패 시각(monotonic)]
 
 # === 운동 세션 상태 ===
 _session = {
@@ -55,19 +64,26 @@ def _now_ms():
 
 # ---------- 운영자 제어권 ----------
 
-def claim_control(client_id: str, pin: str) -> dict:
+def claim_control(client_id: str, pin: str, addr: str = "") -> dict:
+    """PIN이 맞으면 제어권을 준다. 다른 기기가 쥐고 있어도 PIN을 아는 쪽이 넘겨받는다."""
     global _control_client_id, _control_expires_ms
     with _lock:
-        if pin != _operator_pin:
+        if not _operator_pin:
+            return {"ok": False, "error": "pin_not_set"}
+        if len(client_id) < _MIN_CLIENT_ID:
+            return {"ok": False, "error": "bad_client_id"}
+        t = time.monotonic()
+        for k in [k for k, v in _pin_fails.items() if t - v[1] >= PIN_BLOCK_S]:
+            del _pin_fails[k]
+        fails = _pin_fails.get(addr, [0, t])
+        if fails[0] >= PIN_MAX_FAILS:       # 막힌 동안은 맞는 PIN도 받지 않는다
+            return {"ok": False, "error": "too_many_attempts",
+                    "retry_after_s": int(PIN_BLOCK_S - (t - fails[1])) + 1}
+        if not hmac.compare_digest(pin.encode("utf-8", "replace"), _operator_pin.encode("utf-8")):
+            _pin_fails[addr] = [fails[0] + 1, t]
             return {"ok": False, "error": "invalid_pin"}
+        _pin_fails.pop(addr, None)
         now = _now_ms()
-        if (_control_client_id is not None and _control_client_id != client_id
-                and _control_expires_ms > now):
-            return {
-                "ok": False,
-                "error": "locked_by_other",
-                "locked_by": _control_client_id,
-            }
         _control_client_id = client_id
         _control_expires_ms = now + _CONTROL_LOCK_MS
         return {"ok": True, "lock_until_ms": int(_control_expires_ms)}
@@ -103,18 +119,21 @@ def control_snapshot() -> dict:
         active = _control_client_id is not None and _control_expires_ms > now
         return {
             "locked": active,
-            "locked_by": _control_client_id if active else None,
+            "pin_set": bool(_operator_pin),
             "lock_remaining_ms": max(0, int(_control_expires_ms - now)) if active else 0,
         }
 
 
 # ---------- 운동 세션 ----------
 
-def set_mode(mode: str) -> dict:
+def set_mode(mode: str, operator: bool = True) -> dict:
+    """운동 3종 사이의 변경은 누구나, 경비 모드를 켜고 끄는 것은 운영자만."""
     if mode not in ("squat", "overhead", "lateral", "guard"):
         return {"ok": False, "error": "invalid_mode"}
     with _lock:
         was_guard = _session["mode"] == "guard"
+        if (mode == "guard" or was_guard) and not operator:
+            return {"ok": False, "error": "control_not_claimed"}
         _session["mode"] = mode
         if mode == "guard" and not was_guard:
             _guard["armed_at_ms"] = _now_ms() + GUARD_ARM_DELAY_MS
@@ -224,15 +243,14 @@ def session_resume() -> dict:
         return {"ok": True, "session": dict(_session)}
 
 
-def session_reset(reset_counters_fn=None) -> dict:
+def session_reset() -> dict:
+    """세션 상태만 지운다. 횟수는 Workout.request_reset()이 메인 루프에서 지운다."""
     with _lock:
         _session["status"] = "idle"
         _session["started_at_ms"] = None
         _session["paused_elapsed_ms"] = 0.0
         _session["pause_started_ms"] = None
         _session["last_finished"] = None
-    if reset_counters_fn is not None:
-        reset_counters_fn()
     return {"ok": True}
 
 

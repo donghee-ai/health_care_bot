@@ -89,9 +89,15 @@ class SquatDepth:
     두 점의 차이만 쓰므로 카메라가 움직여도 유지된다. 발목은 필요 없다."""
 
     def __init__(self, conf_th=0.3):
-        self.conf_th, self.torso, self.stand = conf_th, None, 0.85
+        self.conf_th = conf_th
+        self.reset()
 
-    def update(self, kp):
+    def reset(self):
+        """몸 기준을 처음 상태로. 사람이 바뀌면 부른다."""
+        self.torso, self.stand = None, 0.85
+
+    def update(self, kp, learn=True):
+        """learn=False면 각도만 계산하고 몸 기준은 고치지 않는다 (사람인지 모를 때)."""
         def mid(a, b):
             p = [kp[KP[n], :2] for n in (a, b) if kp[KP[n], 2] >= self.conf_th]
             return np.mean(p, axis=0) if p else None
@@ -100,14 +106,16 @@ class SquatDepth:
         knee = mid("left_knee", "right_knee")
         if hip is None or knee is None:
             return None
+        torso = self.torso
         if sh is not None:
             d = float(np.linalg.norm(sh - hip))
             # 숙이면 몸통이 짧아 보이므로 커질 땐 빨리, 작아질 땐 천천히 따라간다
-            self.torso = d if self.torso is None else \
-                self.torso + (0.3 if d > self.torso else 0.01) * (d - self.torso)
-        if not self.torso or self.torso < 20:
+            torso = d if torso is None else torso + (0.3 if d > torso else 0.01) * (d - torso)
+            if learn:
+                self.torso = torso
+        if not torso or torso < 20:
             return None
-        r = float(knee[0] - hip[0]) / self.torso
-        if r > 0.6:                      # 선 자세의 허벅지 비율을 사람마다 맞춘다
+        r = float(knee[0] - hip[0]) / torso
+        if learn and r > 0.6:                      # 선 자세의 허벅지 비율을 사람마다 맞춘다
             self.stand += (0.2 if r > self.stand else 0.01) * (min(r, 1.3) - self.stand)
         return 180.0 - float(np.degrees(np.arccos(np.clip(r / self.stand, -1.0, 1.0))))

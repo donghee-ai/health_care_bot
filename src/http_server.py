@@ -7,8 +7,10 @@
   GET  /app/*       → 정적 웹앱 서빙 (web/app 우선, 없으면 web/dist 폴백)
   POST /api/*       → PTZ/세션/제어권 API (APP_PLAN.md §9 데이터 계약)
 
-로컬 네트워크 전용 - 공개 인터넷 노출 금지. 운영자 mutation은
-app_state의 PIN 기반 제어권 lock으로만 보호된다 (그 외 인증 없음).
+로컬 네트워크 전용 - 공개 인터넷 노출 금지.
+권한: 운동 종목 변경과 횟수 초기화는 누구나, 경비 모드·카메라 조작·촬영·사진 보기는
+PIN으로 얻는 제어권이 있어야 한다. 영상과 stats.json은 누구나 본다.
+같은 출처의 /app만 쓰므로 CORS 헤더를 보내지 않는다.
 """
 import http.server
 import json
@@ -16,6 +18,7 @@ import mimetypes
 import socketserver
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import cv2
@@ -27,6 +30,12 @@ _state_lock = threading.Lock()
 _latest_jpg = None
 _latest_stats = {}
 _latest_frame_ts_ms = 0.0
+_latest_frame_mono = None       # 경과 시간 계산용 - 보드 시계는 NTP로 건너뛸 수 있다
+_started_mono = time.monotonic()
+_BOOT_ID = uuid.uuid4().hex[:8]     # 앱이 재시작을 알아채고 영상을 다시 연결하는 데 쓴다
+
+STALE_AFTER_S = 3.0             # 새 프레임이 이만큼 없으면 멈춘 것으로 알린다
+STARTING_S = 10.0               # 시작 직후 첫 프레임을 기다려 주는 시간
 
 _viewer_lock = threading.Lock()
 _viewer_count = 0
@@ -34,9 +43,7 @@ _viewer_count = 0
 # main.py가 init_app()으로 주입하는 참조 - HTTP handler는 이걸 통해서만
 # 추론 루프 객체(ptz/counter)에 접근한다.
 _ptz = None
-_squat_c = None
-_overhead_c = None
-_lateral_c = None
+_workout = None
 _avg_fps_fn = None
 
 _WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
@@ -47,13 +54,11 @@ _WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
 _WEB_DIRS = (_WEB_ROOT / "app", _WEB_ROOT / "dist")
 
 
-def init_app(ptz=None, squat_c=None, overhead_c=None, lateral_c=None, avg_fps_fn=None):
+def init_app(ptz=None, workout=None, avg_fps_fn=None):
     """main.py에서 추론 루프 시작 전 1회 호출 - API handler가 쓸 참조 등록."""
-    global _ptz, _squat_c, _overhead_c, _lateral_c, _avg_fps_fn
+    global _ptz, _workout, _avg_fps_fn
     _ptz = ptz
-    _squat_c = squat_c
-    _overhead_c = overhead_c
-    _lateral_c = lateral_c
+    _workout = workout
     _avg_fps_fn = avg_fps_fn
 
 
@@ -64,7 +69,7 @@ def update_live_state(annotated_bgr, stats_dict, q=70, encode=True):
     --idle-skip-draw(연산 집중 모드)가 뷰어 0명일 때 쓴다. 인코딩을 생략해도
     stats.json은 계속 최신으로 흐른다. encode=True(기본)면 기존과 동일.
     """
-    global _latest_jpg, _latest_stats, _latest_frame_ts_ms
+    global _latest_jpg, _latest_stats, _latest_frame_ts_ms, _latest_frame_mono
     jpg = None
     if encode and annotated_bgr is not None:
         ok, buf = cv2.imencode('.jpg', annotated_bgr, [cv2.IMWRITE_JPEG_QUALITY, q])
@@ -75,6 +80,24 @@ def update_live_state(annotated_bgr, stats_dict, q=70, encode=True):
             _latest_jpg = jpg
         _latest_stats = dict(stats_dict)
         _latest_frame_ts_ms = time.time() * 1000.0
+        _latest_frame_mono = time.monotonic()
+
+
+def patch_live_state(fields: dict):
+    """새 프레임 없이 일부 값만 바꾼다 (카메라가 멈춘 동안의 초기화)."""
+    with _state_lock:
+        _latest_stats.update(fields)
+
+
+def camera_state() -> dict:
+    """화면이 살아 있는지. state = ok | starting | stale."""
+    with _state_lock:
+        last = _latest_frame_mono
+    now = time.monotonic()
+    if last is None:
+        return {"state": "starting" if now - _started_mono < STARTING_S else "stale", "frame_age_ms": None}
+    age = now - last
+    return {"state": "ok" if age < STALE_AFTER_S else "stale", "frame_age_ms": round(age * 1000)}
 
 
 def viewer_count() -> int:
@@ -106,7 +129,9 @@ def _full_stats():
         "control": control_block,
         "guard": app_state.guard_snapshot(),
         "viewer_count": viewers,
+        "boot_id": _BOOT_ID,
     }
+    data["camera"] = camera_state()
     if _ptz is not None:
         data["ptz"] = _ptz.snapshot()
     return data
@@ -133,7 +158,7 @@ a{color:#8ecdf7;}
 <div class="layout">
 <div class="stream">
 <img src="/stream.mjpg" alt="live">
-<div class="warn">DEBUG ONLY. 인증 없음. 로컬 LAN 외부 노출 금지.</div>
+<div class="warn">DEBUG ONLY. 영상과 상태는 인증 없이 보인다. 로컬 LAN 외부 노출 금지.</div>
 </div>
 <div class="stats"><pre id="stats">loading...</pre></div>
 </div>
@@ -154,8 +179,8 @@ def _json_body(handler) -> dict:
     if length <= 0 or length > 65536:
         return {}
     try:
-        raw = handler.rfile.read(length)
-        return json.loads(raw.decode('utf-8'))
+        data = json.loads(handler.rfile.read(length).decode('utf-8'))
+        return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
@@ -169,13 +194,17 @@ def _require_control(handler, body) -> bool:
     return True
 
 
+def _photo_allowed(handler) -> bool:
+    """사진 GET용 제어권 확인. 주소에 남지 않게 client_id를 헤더로 받는다."""
+    return _require_control(handler, {"client_id": handler.headers.get('X-Client-Id')})
+
+
 def _send_json(handler, status: int, payload: dict):
     data = json.dumps(payload, default=str).encode('utf-8')
     handler.send_response(status)
     handler.send_header('Content-Type', 'application/json')
     handler.send_header('Content-Length', str(len(data)))
     handler.send_header('Cache-Control', 'no-store')
-    handler.send_header('Access-Control-Allow-Origin', '*')
     handler.end_headers()
     handler.wfile.write(data)
 
@@ -213,7 +242,6 @@ def _serve_capture(handler, url_path: str):
     handler.send_header('Content-Type', 'image/jpeg')
     handler.send_header('Content-Length', str(len(body)))
     handler.send_header('Cache-Control', 'no-store')
-    handler.send_header('Access-Control-Allow-Origin', '*')
     handler.end_headers()
     handler.wfile.write(body)
 
@@ -267,6 +295,8 @@ def _serve_static(handler, url_path: str):
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
+    timeout = 30    # 응답 없는 폰에 묶인 스레드가 쌓이지 않게 한다
+
     def log_message(self, *args):
         return
 
@@ -286,9 +316,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif path == '/stream.mjpg':
             self._stream_mjpg()
         elif path == '/api/guard/captures':
-            _send_json(self, 200, {"ok": True, "captures": _guard_captures_list()})
+            if _photo_allowed(self):
+                _send_json(self, 200, {"ok": True, "captures": _guard_captures_list()})
         elif path.startswith('/captures/'):
-            _serve_capture(self, path)
+            if _photo_allowed(self):
+                _serve_capture(self, path)
         elif path == '/app' or path.startswith('/app/'):
             _serve_static(self, path)
         else:
@@ -299,7 +331,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         global _viewer_count
         self.send_response(200)
         self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
-        self.send_header('Access-Control-Allow-Origin', '*')
         self.end_headers()
         with _viewer_lock:
             _viewer_count += 1
@@ -325,15 +356,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     # ---------- POST ----------
 
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-        self.end_headers()
-
     def do_POST(self):
         path = self.path.split('?', 1)[0]
+        # 다른 사이트의 화면이 몰래 보내는 요청 차단: 브라우저는 JSON 본문을 다른 출처로
+        # 보내기 전에 허락을 묻는데, 이 서버는 허락하지 않는다
+        if self.headers.get_content_type() != 'application/json':
+            return _send_json(self, 415, {"ok": False, "error": "json_required"})
         body = _json_body(self)
 
         if path == '/api/control/claim':
@@ -341,7 +369,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             pin = str(body.get('pin') or '')
             if not client_id:
                 return _send_json(self, 400, {"ok": False, "error": "missing_client_id"})
-            return _send_json(self, 200, app_state.claim_control(client_id, pin))
+            return _send_json(self, 200, app_state.claim_control(client_id, pin, self.client_address[0]))
 
         if path == '/api/control/heartbeat':
             client_id = str(body.get('client_id') or '')
@@ -355,10 +383,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._handle_ptz(body)
 
         if path == '/api/mode':
-            if not _require_control(self, body):
-                return
-            mode = str(body.get('mode') or '')
-            return _send_json(self, 200, app_state.set_mode(mode))
+            operator = app_state.has_control(str(body.get('client_id') or ''))
+            r = app_state.set_mode(str(body.get('mode') or ''), operator=operator)
+            return _send_json(self, 403 if r.get("error") == "control_not_claimed" else 200, r)
 
         if path == '/api/guard/capture-now':
             if not _require_control(self, body):
@@ -368,11 +395,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if path == '/api/session/start':
             if not _require_control(self, body):
                 return
-            target = body.get('target_reps')
-            for _c in (_squat_c, _overhead_c, _lateral_c):
-                if _c is not None:
-                    _c.reset()
-            return _send_json(self, 200, app_state.session_start(target))
+            if _workout is not None:
+                _workout.request_reset()
+            return _send_json(self, 200, app_state.session_start(body.get('target_reps')))
 
         if path == '/api/session/pause':
             if not _require_control(self, body):
@@ -385,22 +410,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return _send_json(self, 200, app_state.session_resume())
 
         if path == '/api/session/reset':
-            if not _require_control(self, body):
-                return
-            def reset_fn():
-                for _c in (_squat_c, _overhead_c, _lateral_c):
-                    if _c is not None:
-                        _c.reset()
-            return _send_json(self, 200, app_state.session_reset(reset_fn))
+            # 여기서 바로 지우지 않는다. 메인 루프가 다음 프레임에서 지운다
+            if _workout is not None:
+                _workout.request_reset()
+            return _send_json(self, 200, app_state.session_reset())
 
         if path == '/api/session/finish':
             if not _require_control(self, body):
                 return
-            snaps = {
-                "squat": _squat_c.snapshot() if _squat_c is not None else None,
-                "overhead": _overhead_c.snapshot() if _overhead_c is not None else None,
-                "lateral": _lateral_c.snapshot() if _lateral_c is not None else None,
-            }
+            stats = _get_stats()
+            snaps = {k: stats.get(k) for k in ("squat", "overhead", "lateral")}
             avg_fps = _avg_fps_fn() if _avg_fps_fn is not None else None
             return _send_json(self, 200, app_state.session_finish(snaps, avg_fps))
 

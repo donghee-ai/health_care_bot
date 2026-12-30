@@ -16,7 +16,7 @@ M.bus=types.SimpleNamespace(write_pos_ex=lambda ser,i,d,**k:sv.g.__setitem__(i,d
     read_position_deg=lambda ser,i:round(sv.p[i]*4095/360)*360/4095)
 def person(az,pan,tilt,conf,rng,sq=0,tz=0):
     kp=np.zeros((17,3),np.float32);x=.5+(az-pan)/FOV
-    for i,n in enumerate(M.KP):
+    for i,n in enumerate(KP):
         side=.05*(1 if 'left' in n else -1 if 'right' in n else 0)
         y={'sh':.25,'el':.38,'wr':.5,'hi':.5,'kn':.7,'an':.9}.get(n.split('_')[-1][:2],.12)
         if y<.7:y+=sq

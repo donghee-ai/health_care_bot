@@ -75,7 +75,7 @@ CDN 없음). 예전엔 특정 IP로 미리 렌더링해둔 정적 SVG라 IP가 �
 500 ms마다 `/stats.json`을 폴링한다(`setTimeout` 체인).
 
 ```
-성공 1회      → enterLive()     녹색 · "Live · Robot" · /stream.mjpg · 제어권 확보 시도
+성공 1회      → enterLive()     녹색 · "Live · Robot" · /stream.mjpg
 연속 실패 3회  → showOffline()   황색 · "연결 끊김" · 영상과 측정값을 비움
 다시 성공      → enterLive()     자동으로 복귀
 ```
@@ -105,7 +105,9 @@ CDN 없음). 예전엔 특정 IP로 미리 렌더링해둔 정적 SVG라 IP가 �
 ### 3-1. 자세 피드백 우선순위
 
 ```
-1. ptz.state == "lost"     → "사람을 찾는 중입니다…"
+0. 초기화 직후 4초          → "횟수를 지웠습니다." (자동이면 "사람이 보이지 않아 …")
+1. ptz.state == "lost" 또는 person.present == false
+                           → "사람을 찾는 중입니다." / 자동 초기화 15초 전부터 남은 초
 2. ptz.state == "edge"     → "프레임 가장자리 — 따라갑니다."
 3. session.status == idle  → "준비되면 시작하세요. 로봇이 지켜봅니다."
 4. 종목별:
@@ -119,34 +121,31 @@ CDN 없음). 예전엔 특정 IP로 미리 렌더링해둔 정적 SVG라 IP가 �
 **추적 상태가 운동 상태보다 우선한다.** 사람을 놓친 상황에서 자세 조언을 하는 건
 무의미하기 때문이다.
 
-## 4. 제어권 — 지금은 "누구나 조종" 상태
+## 4. 제어권 — 관람객과 운영자
 
-```javascript
-clientId = "hcb-demo"                       // 모든 클라이언트가 동일
-post("/api/control/claim", {pin: opPin})    // 자동 claim (opPin 기본 "1234")
-setInterval(() => post("/api/control/heartbeat"), 30000)   // 30초마다 연장
-```
+- **관람객**: 종목 변경과 초기화는 PIN 없이 된다. 접속할 때 아무것도 묻지 않는다.
+- **운영자**: 경비 모드, 직접 조작, 촬영, 사진 보기를 누르면 PIN 창이 뜬다.
+- PIN은 저장하지 않는다. 관람객이 같은 태블릿을 이어서 쓰기 때문이다. 새로 고치거나 마지막 조작 뒤
+  5분이 지나면 다시 묻는다. 바로 잠그려면 ⚙ → `운영자 잠금`.
+- 사진은 제어권 헤더를 붙여 받아 온다. 제어권이 풀리면 화면에 있던 사진도 지운다.
 
-서버의 제어권 lock은 원래 "운영자 1명"을 전제로 만들어졌지만(60초 lock, PIN), 이 페이지는
-**모든 접속자가 같은 `client_id`를 공유**하도록 만들어져 있다. 그 결과:
+### 4-1. 초기화 버튼
 
-- PIN 입력 화면이 없다 — 접속하면 바로 조작된다. 단 서버가 `HCB_OPERATOR_PIN`으로
-  PIN을 바꿔 놓았으면 `invalid_pin`이 돌아오고, **그때만** `prompt()`로 한 번 묻고
-  `localStorage`(`hcb.operator_pin`)에 기억한다. 기본값을 쓰는 평소에는 안 묻는다.
-- 여러 사람이 동시에 조작할 수 있고 **마지막 명령이 이긴다**(격리 없음).
-- 시연 편의를 위한 의도적 선택이다. 조작을 한 사람에게 묶어야 한다면 `clientId`를 기기별
-  랜덤값으로 바꾸고 PIN 입력 UI를 붙여야 한다.
+**같은 자리를 두 번 눌러 지운다.** 한 번 누르면 노란색으로 바뀌고 4초 안에 다시 누르면 지운다. 한 번에
+지우면 스친 것만으로 횟수가 사라지고, 확인 창은 운동 중에 번거롭고, 길게 누르기는 방법을 알 수 없어 이렇게
+정했다. 지울 횟수가 없으면 한 번에 처리한다.
 
-> **보안상 의미**: `/stats.json`·`/stream.mjpg`는 애초에 무인증이고, 여기에 더해 PTZ·세션
-> 조작까지 사실상 무인증이다. **로컬 LAN 전용**이라는 전제가 깨지면 안 된다.
-> Tailscale Funnel(`README.md` §3.2)을 켜는 순간 이 전제가 깨진 채 공개 인터넷에 열린다 —
-> 보여줄 때만 켜고 반드시 끌 것.
+### 4-2. 카메라 멈춤
+
+`camera.state`가 `stale`이면 영상 위에 `카메라 확인 필요`를 덮는다. 돌아오면 영상 연결을 새로 연다.
+로봇 프로그램이 다시 켜진 것은 `app.boot_id`로 알아챈다.
 
 ## 5. 조작 경로
 
 | 조작 | 요청 | 비고 |
 |---|---|---|
-| 종목 선택 | `POST /api/mode {mode}` | squat / overhead / lateral |
+| 종목 선택 | `POST /api/mode {mode}` | squat / overhead / lateral. PIN 없음 |
+| 초기화 | `POST /api/session/reset` | PIN 없음. 두 번 누르기 (§4-1) |
 | 자동↔수동 토글 | `POST /api/ptz {command:"auto_track", enabled}` | 서버의 `auto_track_enabled` 반영 |
 | 방향 버튼 | `POST /api/ptz {command:"pan"\|"tilt", delta_deg: ±6}` | |
 | 조이스틱 드래그 | 같은 API, `delta_deg = ±8` 범위로 연속 전송 | 220 ms 주기, 데드존 있음 |

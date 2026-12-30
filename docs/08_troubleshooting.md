@@ -8,6 +8,12 @@
 | 증상 | 가장 흔한 원인 | 절 |
 |---|---|---|
 | 컨테이너가 뜨자마자 죽는다 | 카메라 노드 오지정 / argparse 인자 불일치 | §1 |
+| 앱에 `카메라 확인 필요`가 뜬다 | 카메라 선이 빠짐. 다시 꽂고 30초 넘게 그대로면 프로그램 재시작 | [`07`](07_runbook.md) §3-3 |
+| 사람이 있는데 안 센다 | 몸이 가려져 사람으로 확인되지 않음. `stats.json`의 `person` 확인 | [`04`](04_algorithm_exercise.md) §3-3 |
+| 횟수가 저절로 오른다 | 그때의 `person.present`, `person.score`, `too_fast`를 기록해 원인을 가른다 | [`04`](04_algorithm_exercise.md) §3-3 |
+| 횟수가 갑자기 0이 됐다 | 누군가 초기화를 눌렀거나 30초 동안 사람이 안 보임. `last_reset.reason`으로 구분 | [`04`](04_algorithm_exercise.md) §3-3 |
+| PIN을 모른다 / 여러 번 틀려 막혔다 | `cat ~/.config/health_care_bot/operator_pin` / 60초 뒤 다시 입력 | [`07`](07_runbook.md) §3-6 |
+| `.local` 주소가 안 열린다 | mDNS를 못 쓰는 폰(갤럭시 S24 Ultra 크롬에서 확인). IP로 연다 | [`10`](10_wifi_setup.md) §4 |
 | 폰만 접속이 안 된다 | 폰 랜덤 MAC | §2 |
 | 카메라·서보가 **둘 다** 안 잡힌다 | 허브 전원(호스트 VBUS) | §3 |
 | PTZ만 안 움직인다 | 시리얼 노드 미검출 → disabled | §4 |
@@ -24,7 +30,7 @@
 
 | 함정 | 요약 |
 |---|---|
-| **카메라 노드 오지정** | `Qualcomm Venus`(코덱) 노드를 카메라로 열려다 실패 → `cannot open camera`로 즉시 종료. 노드 번호는 부팅마다 바뀐다. 이름으로 식별할 것 → [`issues/2026-07-19_01`](issues/2026-07-19_01_device_node_names_are_not_stable.md) |
+| **카메라 노드 오지정** | `Qualcomm Venus`(코덱) 노드를 카메라로 열려다 실패 → 30초 동안 다시 열어 보다가 종료 코드 3으로 끝난다. 노드 번호는 부팅마다 바뀐다. 이름으로 식별할 것 → [`issues/2026-07-19_01`](issues/2026-07-19_01_device_node_names_are_not_stable.md) |
 | **argparse choices ↔ 하드코딩 인자 불일치** | `--mode`에서 `auto`를 없앴는데 `run.sh`가 `--mode auto`를 넘겨 컨테이너가 즉시 종료됐다(`invalid choice`). run.sh는 고쳤지만 **`docker/Dockerfile`의 `CMD`에 아직 `--mode auto`가 남아 있다** → `run.sh` 없이 `docker run`하면 같은 증상 |
 | **`--rm`이라 로그가 안 남는다** | 죽은 컨테이너는 `docker logs`에 없다. `bash docker/run.sh > /tmp/hcb_run.log 2>&1`로 캡처 |
 | 모델 파일 없음 | `ERROR: model not found` → `git checkout -- models/` |
