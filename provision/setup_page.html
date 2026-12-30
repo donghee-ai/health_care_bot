@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>로봇 와이파이 설정</title>
+<style nonce="__NONCE__">
+/* 색과 모양은 web/app/index.html과 맞춘다. 인터넷이 없으므로 외부 파일을 쓰지 않는다. */
+:root{
+  --ink:#f5f5f7;--ink-2:rgba(235,235,245,.68);--ink-3:rgba(235,235,245,.45);
+  --hair:rgba(255,255,255,.10);--mat:rgba(255,255,255,.065);--mat-hi:rgba(255,255,255,.14);
+  --move:#30d158;--blue:#0a84ff;--amber:#ffd60a;--r:20px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100dvh;font-family:-apple-system,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:radial-gradient(120% 80% at 50% -10%,#14171c 0%,#000 60%) fixed;-webkit-font-smoothing:antialiased;word-break:keep-all;overflow-wrap:anywhere}
+.wrap{max-width:520px;margin:0 auto;padding:0 16px calc(24px + env(safe-area-inset-bottom))}
+.topbar{display:flex;align-items:center;gap:8px;padding:14px 2px 18px;font-size:17px;font-weight:700;letter-spacing:-.02em}
+.bot{width:22px;height:22px;border-radius:7px;background:linear-gradient(150deg,var(--move),var(--blue));display:grid;place-items:center}
+.bot::after{content:"";width:8px;height:8px;border-radius:50%;background:#000;box-shadow:0 0 0 2px rgba(255,255,255,.9) inset}
+[hidden]{display:none !important}
+h1{font-size:25px;font-weight:700;letter-spacing:-.03em;line-height:1.25}
+h1:focus{outline:none}
+.sub{margin-top:7px;font-size:15px;line-height:1.5;color:var(--ink-2)}
+.card{margin-top:16px;background:var(--mat);border:.5px solid var(--hair);border-radius:var(--r);overflow:hidden}
+.pad{padding:16px}
+.net{width:100%;min-height:54px;display:flex;align-items:center;gap:12px;padding:12px 16px;background:none;border:0;border-bottom:.5px solid var(--hair);color:var(--ink);font:600 16px/1.3 inherit;font-family:inherit;text-align:left;cursor:pointer}
+.net:last-child{border-bottom:0}
+.net:active{background:var(--mat-hi)}
+.net:disabled{color:var(--ink-3);cursor:default}
+.net .name{flex:1;min-width:0;white-space:pre-wrap}
+.net small{font-size:13px;font-weight:500;color:var(--ink-2);flex:0 0 auto}
+.bars{display:flex;align-items:flex-end;gap:2px;height:14px;flex:0 0 auto}
+.bars i{width:3px;border-radius:1px;background:var(--mat-hi)}
+.bars i:nth-child(1){height:5px}.bars i:nth-child(2){height:8px}.bars i:nth-child(3){height:11px}.bars i:nth-child(4){height:14px}
+.bars i.on{background:var(--move)}
+.empty{padding:22px 16px;font-size:15px;color:var(--ink-2);text-align:center}
+.row{display:flex;gap:10px;margin-top:10px}
+.btn{flex:1;min-height:50px;display:flex;align-items:center;justify-content:center;margin-top:14px;padding:13px 14px;border:0;border-radius:14px;background:var(--mat-hi);color:var(--ink);font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer;width:100%}
+.row .btn{margin-top:0;font-size:15px}
+.btn.go{background:var(--move);color:#00210a}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.45;cursor:default}
+.direct{margin-top:26px}
+.direct h2{font-size:17px;letter-spacing:-.02em}
+label{display:block;font-size:14px;font-weight:600;color:var(--ink-2);margin:0 0 7px}
+.field{margin-top:18px}
+input[type=text],input[type=password],select{width:100%;height:52px;padding:0 14px;border-radius:14px;border:1px solid var(--hair);background:#17181b;color:var(--ink);font-family:inherit;font-size:17px}
+.show{display:flex;align-items:center;gap:9px;margin-top:12px;font-size:15px;color:var(--ink)}
+.show input{width:20px;height:20px;accent-color:var(--move)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.alert{margin-top:16px;padding:14px 16px;border-radius:14px;border:1px solid rgba(255,214,10,.45);background:rgba(255,214,10,.10);font-size:15px;line-height:1.5}
+.alert b{display:block;margin-bottom:3px}
+ol{padding:16px 16px 16px 36px;font-size:15px;line-height:1.55}
+ol li+li{margin-top:10px}
+.addr{color:#64b5ff;font-weight:600;word-break:break-all}
+</style>
+</head>
+<body data-token="__TOKEN__">
+<main class="wrap">
+  <div class="topbar"><span class="bot" aria-hidden="true"></span>Health Care Bot</div>
+
+  <section id="pick">
+    <h1 tabindex="-1">로봇이 쓸 와이파이를 골라 주세요</h1>
+    <p class="sub">한 번 연결하면 다음부터는 전원만 켜도 자동으로 연결됩니다.</p>
+    <div class="alert" id="failBox" role="alert" hidden><b id="failTitle"></b><span id="failText"></span></div>
+    <div class="card" id="list"></div>
+    <div class="row">
+      <button class="btn" id="rescan" type="button">다시 찾기</button>
+      <button class="btn" id="manual" type="button">이름 직접 입력</button>
+    </div>
+    <div class="direct">
+      <h2>와이파이 없이 쓰기</h2>
+      <p class="sub">로봇 와이파이에 연결한 채로 바로 운동 화면을 엽니다. 그동안 폰에서 인터넷이 안 될 수 있습니다.</p>
+      <p class="alert" id="appOff" hidden>운동 앱이 아직 켜지지 않았습니다. 로봇이 켜진 직후라면 잠시 기다려 주세요.</p>
+      <a class="btn" id="direct" href="__APP_AP__">이대로 사용하기</a>
+    </div>
+  </section>
+
+  <section id="pass" hidden>
+    <h1 tabindex="-1" id="passTitle"></h1>
+    <form id="form" method="post" autocomplete="off">
+      <div id="manualBox">
+        <div class="field"><label for="ssid">와이파이 이름</label><input type="text" id="ssid" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+        <div class="field"><label for="sec">보안 방식</label><select id="sec"><option value="wpa">WPA/WPA2 (대부분)</option><option value="sae">WPA3 전용</option><option value="open">비밀번호 없음</option></select></div>
+      </div>
+      <div id="pwBox">
+        <div class="field"><label for="pw">비밀번호</label><input type="password" id="pw" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+        <label class="show"><input type="checkbox" id="show">비밀번호 보기</label>
+      </div>
+      <p class="alert" id="openWarn" hidden>비밀번호가 없는 와이파이입니다. 같은 와이파이를 쓰는 사람이 로봇 화면에 접속할 수 있습니다.</p>
+      <p class="alert" id="formErr" role="alert" hidden></p>
+      <button class="btn go" type="submit">다음</button>
+      <button class="btn" type="button" data-back>와이파이 다시 고르기</button>
+    </form>
+  </section>
+
+  <section id="confirm" hidden>
+    <h1 tabindex="-1"><span id="okName"></span>에 연결할까요?</h1>
+    <p class="sub">승인하면 이 화면의 연결이 끊깁니다. 아래 순서를 먼저 읽거나 화면을 캡처해 주세요.</p>
+    <div class="card"><ol>
+      <li>로봇 와이파이(__AP_SSID__)가 꺼지고 로봇이 새 와이파이로 옮겨 갑니다.</li>
+      <li>폰도 <b class="target"></b> 와이파이로 바꿔 주세요.</li>
+      <li>브라우저에서 <a class="addr" href="__APP_LOCAL__">__APP_LOCAL__</a>을 열어 주세요.</li>
+      <li>로봇의 새 IP 주소는 연결된 뒤에 정해져서 지금은 알려 드릴 수 없습니다. 위 주소가 열리지 않으면 공유기의 접속 기기 목록에서 로봇의 IP를 찾아 <b>http://IP:8080/app</b>으로 열어 주세요.</li>
+      <li>연결에 실패하면 1~2분 안에 __AP_SSID__ 와이파이가 다시 켜집니다. 다시 연결해 이 화면을 열면 이유가 나옵니다.</li>
+    </ol></div>
+    <p class="alert" id="sendErr" role="alert" hidden></p>
+    <button class="btn go" id="approve" type="button">연결 승인</button>
+    <button class="btn" type="button" data-back>와이파이 다시 고르기</button>
+  </section>
+
+  <section id="wait" hidden>
+    <h1 tabindex="-1">로봇이 와이파이를 바꾸고 있습니다</h1>
+    <p class="sub">성공하면 이 화면에는 결과가 나오지 않습니다. 폰이 로봇 와이파이에서 떨어지기 때문입니다.</p>
+    <div class="card"><ol>
+      <li>폰을 <b class="target"></b> 와이파이로 바꿔 주세요.</li>
+      <li><a class="addr" href="__APP_LOCAL__">__APP_LOCAL__</a>을 열어 주세요.</li>
+      <li>열리지 않으면 공유기의 접속 기기 목록에서 로봇의 IP를 찾아 <b>http://IP:8080/app</b>으로 열어 주세요.</li>
+      <li>2분 뒤에 __AP_SSID__ 와이파이가 다시 보이면 연결에 실패한 것입니다. 다시 연결하면 이유가 나옵니다.</li>
+    </ol></div>
+  </section>
+</main>
+
+<script nonce="__NONCE__">
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const token = document.body.dataset.token;
+  let picked = null, step = "pick", shown = "";
+
+  function go(name){
+    step = name;
+    for(const id of ["pick","pass","confirm","wait"]) $(id).hidden = id !== name;
+    scrollTo(0,0);
+    $(name).querySelector("h1").focus({preventScroll:true});
+  }
+  function say(id, text){ $(id).textContent = text; $(id).hidden = !text; }
+
+  async function post(path, body){
+    const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json","X-Setup-Token":token}, body:JSON.stringify(body||{})});
+    const data = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(data.error || "요청을 처리하지 못했습니다.");
+  }
+
+  // SSID는 남이 정한 문자열이다. innerHTML을 쓰지 않고 textContent로만 넣는다.
+  function drawList(s){
+    const key = JSON.stringify([s.networks, s.scanning]);
+    $("rescan").disabled = s.scanning;
+    $("rescan").textContent = s.scanning ? "찾는 중" : "다시 찾기";
+    if(key === shown) return;
+    shown = key;
+    const box = $("list"); box.replaceChildren();
+    if(!s.networks.length){
+      const p = document.createElement("p"); p.className = "empty";
+      p.textContent = s.scanning ? "와이파이를 찾고 있습니다." : "찾은 와이파이가 없습니다. 다시 찾기를 눌러 주세요.";
+      box.append(p); return;
+    }
+    for(const n of s.networks){
+      const b = document.createElement("button"); b.type = "button"; b.className = "net";
+      const name = document.createElement("span"); name.className = "name"; name.textContent = n.ssid;
+      const note = document.createElement("small");
+      note.textContent = {open:"비밀번호 없음", unsupported:"지원 안 함"}[n.security] || "";
+      const bars = document.createElement("span"); bars.className = "bars"; bars.setAttribute("aria-label", `신호 ${n.signal}%`); bars.setAttribute("role","img");
+      for(let i=0;i<4;i++){ const e = document.createElement("i"); if(n.signal > [0,30,55,75][i]) e.className = "on"; bars.append(e); }
+      b.append(name, note, bars);
+      b.disabled = n.security === "unsupported";
+      b.onclick = () => choose(n);
+      box.append(b);
+    }
+  }
+
+  const security = () => picked ? picked.security : $("sec").value;
+  function drawForm(){
+    const open = security() === "open";
+    $("pwBox").hidden = open; $("openWarn").hidden = !open; say("formErr","");
+  }
+  function choose(n){
+    picked = n;
+    $("pw").value = ""; $("show").checked = false; $("pw").type = "password";
+    $("manualBox").hidden = !!n;
+    $("passTitle").textContent = !n ? "와이파이 정보를 입력해 주세요" : n.security === "open" ? n.ssid : `${n.ssid} 비밀번호를 입력해 주세요`;
+    drawForm(); go("pass");
+  }
+
+  $("manual").onclick = () => choose(null);
+  $("sec").onchange = drawForm;
+  $("show").onchange = e => { $("pw").type = e.target.checked ? "text" : "password"; };
+  $("rescan").onclick = async () => { try{ await post("/api/scan"); }catch(e){} poll(true); };
+  document.querySelectorAll("[data-back]").forEach(b => { b.onclick = () => go("pick"); });
+
+  $("form").onsubmit = e => {
+    e.preventDefault();
+    const name = picked ? picked.ssid : $("ssid").value, pw = $("pw").value;
+    if(!picked){
+      const len = new TextEncoder().encode(name).length;
+      if(len < 1 || len > 32) return say("formErr","와이파이 이름은 1~32바이트여야 합니다. 한글은 한 글자가 3바이트입니다.");
+    }
+    if(security() !== "open" && !(pw.length >= 8 && pw.length <= 64)) return say("formErr","비밀번호는 8자 이상이어야 합니다.");
+    say("formErr",""); say("sendErr","");
+    $("okName").textContent = name;
+    document.querySelectorAll(".target").forEach(el => { el.textContent = name; });
+    go("confirm");
+  };
+
+  $("approve").onclick = async () => {
+    $("approve").disabled = true; say("sendErr","");
+    const body = {security:security(), password:security()==="open" ? "" : $("pw").value, hidden:!picked};
+    if(picked) body.ssid_hex = picked.hex; else body.ssid = $("ssid").value;
+    try{ await post("/api/apply", body); $("pw").value = ""; go("wait"); }
+    catch(e){ say("sendErr", e instanceof TypeError ? "로봇에 연결할 수 없습니다. 폰이 로봇 와이파이에 붙어 있는지 확인해 주세요." : e.message); }
+    $("approve").disabled = false;
+  };
+
+  let timer = 0;
+  async function poll(){
+    clearTimeout(timer);
+    try{
+      const r = await fetch("/api/state", {cache:"no-store", signal:AbortSignal.timeout(4000)});
+      if(r.ok){
+        const s = await r.json();
+        drawList(s);
+        $("appOff").hidden = s.app;
+        $("failBox").hidden = !s.error;
+        if(s.error){ $("failTitle").textContent = `${s.target}에 연결하지 못했습니다`; $("failText").textContent = s.error; }
+        if(step === "wait" && s.phase === "ready" && s.error) go("pick");
+        if(step === "pick" && s.phase === "joining"){ document.querySelectorAll(".target").forEach(el => { el.textContent = s.target; }); go("wait"); }
+      }
+    }catch(e){}
+    timer = setTimeout(poll, 2000);
+  }
+  poll();
+})();
+</script>
+</body>
+</html>

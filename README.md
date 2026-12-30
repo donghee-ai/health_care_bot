@@ -221,6 +221,7 @@ All documents below are in Korean.
 | 07 | [`07_runbook.md`](docs/07_runbook.md) | run/deploy runbook (device and PC) |
 | 08 | [`08_troubleshooting.md`](docs/08_troubleshooting.md) | symptom → cause index |
 | 09 | [`09_performance_roadmap.md`](docs/09_performance_roadmap.md) | measured performance + prioritized next steps |
+| 10 | [`10_wifi_setup.md`](docs/10_wifi_setup.md) | Wi-Fi setup by QR, no keyboard (실기 확인 전, not yet verified on the device) |
 | — | [`docs/history/`](docs/history/) · [`docs/issues/`](docs/issues/) | append-only records — one event per file |
 
 ---

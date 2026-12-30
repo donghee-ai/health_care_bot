@@ -34,3 +34,7 @@ Thumbs.db
 *.MOV
 /1.jpg
 /2.jpg
+
+# 와이파이 설정 QR 인쇄물과 AP 비밀번호 - 비밀번호가 들어 있다
+wifi_setup_qr*
+wifi_ap.json

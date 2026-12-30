@@ -227,6 +227,7 @@ health_care_bot/
 | 07 | [`07_runbook.md`](docs/07_runbook.md) | 실행·배포 런북 (디바이스/PC, 환경 확인) |
 | 08 | [`08_troubleshooting.md`](docs/08_troubleshooting.md) | 증상 → 원인 함정 색인 |
 | 09 | [`09_performance_roadmap.md`](docs/09_performance_roadmap.md) | 성능 실측 + 다음 할 일 우선순위 |
+| 10 | [`10_wifi_setup.md`](docs/10_wifi_setup.md) | 키보드 없이 QR로 와이파이 설정 (실기 확인 전) |
 | — | [`docs/history/`](docs/history/) · [`docs/issues/`](docs/issues/) | 기록(append-only) — 한 사건 한 파일 |
 | — | [`docs/history/2026-12-30_01`](docs/history/2026-12-30_01_tracking_v3_and_rep_counting.md) | **가장 최신** — 추적 v3, 스쿼트 엉덩이 높이 기준, NPU 계획 정정 |
 | — | [`docs/history/2026-09-09_01`](docs/history/2026-09-09_01_repo_clonability_fixed_deploy_ui_committed.md) | 배포 UI를 `web/app/`으로 커밋, Dockerfile CMD·mock_serve 수정 |
