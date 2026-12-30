@@ -154,7 +154,6 @@ health_care_bot/
 ├── 3d_model/              짐벌 하우징 3D 모델 (STEP/STL + 생성 스크립트)
 ├── captures/              경비 모드 촬영 산출물 (jpg + guard_log.jsonl) — gitignore
 ├── docs/                  §6
-└── backup/                복원점 5개
 ```
 
 ## 6. 문서 지도

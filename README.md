@@ -1,6 +1,6 @@
 # health_care_bot — UNO Q Health Coach Robot
 
-> 한국어: [`README.md`](README.md)
+> 한국어: [`README_KR.md`](README_KR.md)
 
 A health coach robot running as a **single Docker container, single process** on an
 Arduino UNO Q (Qualcomm Dragonwing QRB2210, quad-core Cortex-A53 + STM32U585).
@@ -15,7 +15,7 @@ PTZ gimbal**, and **serves the mobile web app** — all from the same process.
 </tr>
 <tr>
 <td width="50%"><img src="docs/assets/squat-counting.gif" alt="Squat counting"><br>
-<sub><b>Squat</b> — knee angle 100°↔140° · counter 0→3</sub></td>
+<sub><b>Squat</b> — hip height relative to standing pose · counter 0→3</sub></td>
 <td width="50%"><img src="docs/assets/overhead-press.gif" alt="Overhead press counting"><br>
 <sub><b>Overhead press</b> — shoulder elevation 60°↔140° · 1→3</sub></td>
 </tr>
@@ -46,7 +46,7 @@ The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live
 
 | # | Feature | Implementation | Status |
 |---|---|---|---|
-| 1 | **Squat** counting | knee angle hip-knee-ankle, hysteresis 100°↔140° | works (thresholds still need field tuning) |
+| 1 | **Squat** counting | hip height converted to a knee angle, thresholds adapt to the recent standing pose | replayed on one recorded session; live accuracy not yet measured |
 | 2 | **Overhead press** counting | shoulder elevation elbow-shoulder-hip, 60°↔140° | works (same) |
 | 3 | **Side lateral raise** counting | same shoulder elevation angle, 35°↔80° | works (same) |
 | 4 | **PTZ auto-tracking** | two ST3215 bus servos, per-exercise upper/lower-body framing + inertial recovery on loss | verified on hardware |
@@ -177,7 +177,7 @@ bash scripts/copy_model.sh    # ../unoq-companion-robot/pose/models/ -> models/
 
 ```
 health_care_bot/
-├── README.md / README_en.md    entry point (Korean / English)
+├── README.md / README_KR.md    entry point (English / Korean)
 ├── THIRD_PARTY.md              third-party attribution (fonts, model, protocol)
 ├── src/                        runtime (what the container executes)
 │   ├── main.py                 entry point: loop + CLI + telemetry
@@ -199,8 +199,7 @@ health_care_bot/
 ├── scripts/                    benchmarks and tools (not runtime)
 ├── ptz/sketch/                 MCU sketch — unused (MCU track on hold)
 ├── 3d_model/                   gimbal housing (source · 3mf · stl · validation · preview)
-├── docs/                       see §5
-└── backup/                     five restore points
+└── docs/                       see §5
 ```
 
 ---
@@ -238,7 +237,7 @@ Full list: `python3 src/main.py --help`.
 | `--serve` | `0` | HTTP port (0 = off) |
 | `--conf` | `0.3` | keypoint confidence threshold |
 | `--side` | `better` | left/right angle selection: average if both visible, otherwise the visible one |
-| `--squat-down-th` / `--squat-up-th` | 100 / 140 | squat thresholds |
+| `--squat-down-th` / `--squat-up-th` | 110 / 140 | squat thresholds (upper bound; adapted to the standing pose at runtime) |
 | `--overhead-down-th` / `--overhead-up-th` | 60 / 140 | overhead press thresholds |
 | `--lateral-down-th` / `--lateral-up-th` | 35 / 80 | lateral raise thresholds |
 | `--min-dwell-ms` | `200` | minimum hold time after a state transition |

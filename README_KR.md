@@ -13,7 +13,7 @@ Arduino UNO Q (Qualcomm Dragonwing QRB2210, Quad-core Cortex-A53 + STM32U585) �
 </tr>
 <tr>
 <td width="50%"><img src="docs/assets/squat-counting.gif" alt="스쿼트 카운팅"><br>
-<sub><b>스쿼트</b> — 무릎 각도 100°↔140° · 카운터 0→3</sub></td>
+<sub><b>스쿼트</b> — 선 자세 대비 엉덩이 높이 · 카운터 0→3</sub></td>
 <td width="50%"><img src="docs/assets/overhead-press.gif" alt="숄더프레스 카운팅"><br>
 <sub><b>숄더프레스</b> — 어깨 올림 각도 60°↔140° · 1→3</sub></td>
 </tr>
@@ -44,7 +44,7 @@ Arduino UNO Q (Qualcomm Dragonwing QRB2210, Quad-core Cortex-A53 + STM32U585) �
 
 | # | 기능 | 구현 | 상태 |
 |---|---|---|---|
-| 1 | **스쿼트** 카운팅 | 무릎 각도 hip-knee-ankle, 히스테리시스 100°↔140° | 동작(임계 실측 튜닝 남음) |
+| 1 | **스쿼트** 카운팅 | 엉덩이 높이를 무릎 각도로 환산, 최근 선 자세에 맞춰 임계 자동 보정 | 기록 1건 재생으로 확인, 실제 동작 정확도는 미측정 |
 | 2 | **숄더프레스**(팔 위로) 카운팅 | 어깨 올림 각도 elbow-shoulder-hip, 60°↔140° | 동작(임계 실측 튜닝 남음) |
 | 3 | **사이드 레터럴 레이즈** 카운팅 | 같은 어깨 올림 각도, 35°↔80° | 동작(임계 실측 튜닝 남음) |
 | 4 | **PTZ 자동 추적** | ST3215 버스 서보 2축, 종목별 상체/하체 프레이밍 + 손실 시 관성 복구 | 실기 검증됨 |
@@ -211,7 +211,6 @@ health_care_bot/
 │   ├── source/ · 3mf/ · stl/   생성 스크립트 / 출력용 / 메시
 │   └── validation/ · preview/  간섭 검증 스키마 / 미리보기
 ├── docs/                       ← 아래 §5
-└── backup/                     복원점 5개 (pre_web_integration 등)
 ```
 
 ---
@@ -251,7 +250,7 @@ health_care_bot/
 | `--serve` | `0` | HTTP 포트 (0 = 비활성) |
 | `--conf` | `0.3` | keypoint confidence 임계 |
 | `--side` | `better` | 좌/우 각도 선택: 둘 다 보이면 평균, 한쪽만 보이면 그쪽 |
-| `--squat-down-th` / `--squat-up-th` | 100 / 140 | 스쿼트 임계 |
+| `--squat-down-th` / `--squat-up-th` | 110 / 140 | 스쿼트 임계(상한, 실행 중 선 자세에 맞춰 보정) |
 | `--overhead-down-th` / `--overhead-up-th` | 60 / 140 | 숄더프레스 임계 |
 | `--lateral-down-th` / `--lateral-up-th` | 35 / 80 | 레터럴 임계 |
 | `--min-dwell-ms` | `200` | 상태 전환 후 최소 유지 시간 |
