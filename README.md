@@ -166,11 +166,7 @@ opens but every ID stays silent.**
 ### 3.4 Model setup — usually unnecessary
 
 `models/movenet_thunder_int8.tflite` (7.1 MB) is **committed to this repo**, so a clone has
-it already. You only need the script below when refreshing the model from the sister repo.
-
-```bash
-bash scripts/copy_model.sh    # ../unoq-companion-robot/pose/models/ -> models/
-```
+it already. If the file is missing, restore it with `git checkout -- models/`.
 
 ---
 

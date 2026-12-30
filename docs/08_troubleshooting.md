@@ -27,7 +27,7 @@
 | **카메라 노드 오지정** | `Qualcomm Venus`(코덱) 노드를 카메라로 열려다 실패 → `cannot open camera`로 즉시 종료. 노드 번호는 부팅마다 바뀐다. 이름으로 식별할 것 → [`issues/2026-07-19_01`](issues/2026-07-19_01_device_node_names_are_not_stable.md) |
 | **argparse choices ↔ 하드코딩 인자 불일치** | `--mode`에서 `auto`를 없앴는데 `run.sh`가 `--mode auto`를 넘겨 컨테이너가 즉시 종료됐다(`invalid choice`). run.sh는 고쳤지만 **`docker/Dockerfile`의 `CMD`에 아직 `--mode auto`가 남아 있다** → `run.sh` 없이 `docker run`하면 같은 증상 |
 | **`--rm`이라 로그가 안 남는다** | 죽은 컨테이너는 `docker logs`에 없다. `bash docker/run.sh > /tmp/hcb_run.log 2>&1`로 캡처 |
-| 모델 파일 없음 | `ERROR: model not found` → `bash scripts/copy_model.sh` |
+| 모델 파일 없음 | `ERROR: model not found` → `git checkout -- models/` |
 
 ## 2. 네트워크 · 접속
 

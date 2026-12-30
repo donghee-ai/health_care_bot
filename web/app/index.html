@@ -66,9 +66,6 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
 .hudinfo .big{font-size:26px;font-weight:700;letter-spacing:-.03em;line-height:1.05}
 .hudinfo .fb{font-size:13px;color:rgba(255,255,255,.9);line-height:1.3;margin-top:4px;transition:opacity .3s}
 .hudinfo .fb b{color:var(--move-2);font-weight:600}
-.startcam{position:absolute;inset:0;display:grid;place-items:center;gap:10px;background:rgba(0,0,0,.38);backdrop-filter:blur(4px);border:none;color:#fff;font:600 15px/1.2 inherit;cursor:pointer}
-.startcam[hidden]{display:none}
-.startcam span{font-size:34px}
 
 .dock{flex:0 0 auto;display:flex;flex-direction:column;gap:10px}
 .seg{position:relative;display:flex;background:var(--mat);border:.5px solid var(--hair);border-radius:13px;padding:4px;isolation:isolate}
@@ -157,7 +154,7 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
 .copy:active{transform:scale(.95)}
 .sheet .close{width:100%;margin-top:16px;background:var(--mat-hi);border:none;color:var(--ink);font:600 16px/1 inherit;padding:14px;border-radius:14px;cursor:pointer}
 .sheet .close:active{transform:scale(.98);transition:transform .1s}
-@media (prefers-reduced-transparency: reduce){.pill,.seg,.ptz,.gear,.chip{background:#131417;backdrop-filter:none}.vtag,.startcam,.sheet,.scrim{backdrop-filter:none}.sheet{background:#1c1c20}}
+@media (prefers-reduced-transparency: reduce){.pill,.seg,.ptz,.gear,.chip{background:#131417;backdrop-filter:none}.vtag,.sheet,.scrim{backdrop-filter:none}.sheet{background:#1c1c20}}
 @media (prefers-reduced-motion: reduce){.viewport video{transition:none}.sheet{transition:transform .2s ease}}
 </style>
 </head>
@@ -178,7 +175,6 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
   <main class="stage">
     <div class="viewport" id="v1">
       <img class="feed hide" id="mjpeg" alt="robot live" />
-      <video id="cam" class="hide" playsinline muted></video>
       <div class="vgrad"></div>
       <div class="vhud"><div class="reticle" id="reticle"></div></div>
       <div class="vtag" id="vtag">CAM · 자동 추적</div>
@@ -193,7 +189,6 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
           <div class="fb" id="fb">로봇에 연결하는 중…</div>
         </div>
       </div>
-      <button class="startcam" id="camBtn" hidden><span>📷</span>카메라 켜기</button>
     </div>
 
     <div class="dock">
@@ -416,8 +411,8 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
     return svg;
   }
 
-  let LIVE=false, demoStarted=false, failStreak=0, hasCtrl=false, hbTimer=null;
-  const video=$("#cam"), mjpeg=$("#mjpeg"), camBtn=$("#camBtn"), reticle=$("#reticle"), viewport=$("#v1");
+  let LIVE=false, offline=false, failStreak=0, hasCtrl=false, hbTimer=null;
+  const mjpeg=$("#mjpeg"), reticle=$("#reticle"), viewport=$("#v1");
 
   async function post(path, body){
     try{
@@ -560,7 +555,7 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
     if(p.state==="lost")return "사람을 <b>찾는 중</b>입니다…";
     if(p.state==="edge")return "프레임 가장자리 — <b>따라갑니다</b>.";
     if(ses.status==="idle")return "준비되면 시작하세요. 로봇이 <b>지켜봅니다</b>.";
-    if(ex==="squat")return down?((a&&a<100)?"<b>좋은 깊이</b>입니다. 올라오세요.":"조금 더 <b>깊이</b> 앉아보세요."):"무릎·발끝 정렬 <b>안정적</b>입니다.";
+    if(ex==="squat")return down?((a&&a<100)?"<b>좋은 깊이</b>입니다. 올라오세요.":"조금 더 <b>깊이</b> 앉아보세요."):(a==null||(d.squat||{}).stand_deg==null)?"<b>어깨부터 무릎까지</b> 보이게 똑바로 서 주세요.":"준비됐어요. <b>천천히</b> 앉았다 일어나세요.";
     if(ex==="overhead")return up?"팔을 <b>끝까지</b> 펴세요. 좋습니다!":"팔을 <b>머리 위로</b> 곧게 올리세요.";
     if(ex==="lateral")return up?"어깨 높이까지 <b>수평</b>으로. 좋아요!":"팔을 <b>옆으로</b> 어깨 높이까지.";
     return "자세를 <b>인식하고</b> 있습니다…";
@@ -568,7 +563,7 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
 
   /* joystick — drives real servos in live (shared control) */
   const aim=$("#aim"), R=54; let ax=0, ay=0;
-  const paintAim=()=>{ aim.style.transform=`translate(${ax}px,${ay}px)`; if(!LIVE) video.style.transform=`scaleX(-1) translate(${-ax*0.06}px,${-ay*0.06}px) scale(1.06)`; };
+  const paintAim=()=>{ aim.style.transform=`translate(${ax}px,${ay}px)`; };
   const sx=new Spring(0,v=>{ax=v;paintAim();}), sy=new Spring(0,v=>{ay=v;paintAim();});
   function rubber(o,dim,c){dim=dim||R;c=c||0.55;return (o*dim*c)/(dim+c*Math.abs(o));}
   function clampRubber(x,y){const d=Math.hypot(x,y);if(d<=R)return[x,y];const o=d-R,e=R+rubber(o);return[x/d*e,y/d*e];}
@@ -603,9 +598,8 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
 
   /* LIVE */
   function enterLive(){
-    LIVE=true; camBtn.hidden=true;
-    try{ if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null;} }catch(e){}
-    video.classList.add("hide"); mjpeg.src=`${API}/stream.mjpg`; mjpeg.classList.remove("hide");
+    LIVE=true; offline=false;
+    mjpeg.src=`${API}/stream.mjpg`; mjpeg.classList.remove("hide");
     $("#pdot").classList.remove("sim"); $("#statusText").textContent="Live · Robot"; $("#vtag").textContent="ROBOT CAM · 실시간";
     ensureControl();
   }
@@ -665,26 +659,20 @@ body{font-family:-apple-system,"SF Pro Display","SF Pro Text",system-ui,"Segoe U
   lightbox.addEventListener("click",closeLightbox);
   addEventListener("keydown",e=>{if(e.key==="Escape")closeLightbox();});
 
-  /* DEMO (no robot) */
-  async function startCam(){ try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});video.srcObject=s;await video.play();video.classList.remove("hide");camBtn.hidden=true;}catch(e){camBtn.hidden=false;camBtn.querySelector("span").textContent="🚫";camBtn.childNodes[1].textContent="카메라 권한 필요 · 눌러서 다시 시도";} }
-  camBtn.addEventListener("click",startCam);
-  function startDemo(){
-    if(demoStarted||LIVE)return; demoStarted=true;
-    $("#pdot").classList.add("sim"); $("#statusText").textContent="Demo"; $("#vtag").textContent="로컬 카메라 · 데모";
-    segEx.select("squat",false); exBig.textContent="스쿼트"; startCam();
-    let t0=performance.now();
-    setInterval(()=>{ if(LIVE)return; setReps(reps>=goal?8:reps+1,20);
-      const t=performance.now()-t0; setTelem(10.8+Math.sin(t/2200)*1.4, 92+Math.sin(t/2000)*8, 58+Math.sin(t/7000)*3, 412+Math.sin(t/9000)*8, 83+Math.sin(t/5000)*6);
-    },2200);
-    setTelem(10.8,92,58,412,83);
-    const feeds=["무릎·발끝 정렬 <b>안정적</b>입니다.","허리 중립 — <b>깊이가 좋습니다</b>.","상체가 앞으로 쏠려요. <b>가슴을 펴세요</b>.","일정한 템포 — <b>호흡을 유지</b>하세요."];
-    let fi=0; setInterval(()=>{ if(LIVE)return; fi=(fi+1)%feeds.length; setFeed(feeds[fi]); },4200); setFeed(feeds[0]);
+  /* OFFLINE - 지어낸 값을 보여주지 않고 끊겼다고 알린다 */
+  function showOffline(){
+    LIVE=false; offline=true;
+    mjpeg.removeAttribute("src"); mjpeg.classList.add("hide");
+    $("#pdot").classList.add("sim"); $("#statusText").textContent="연결 끊김"; $("#vtag").textContent="영상 없음";
+    $("#trk").textContent="—"; $("#pan").textContent="—"; $("#tilt").textContent="—";
+    setTelem(null,null,null,null,null);
+    setFeed("로봇에 <b>연결할 수 없습니다</b>. 전원과 와이파이를 확인하세요. 자동으로 다시 연결합니다.");
   }
 
   /* poll */
   async function poll(){
     try{ const r=await fetch(`${API}/stats.json`,{cache:"no-store"}); if(!r.ok)throw 0; onLive(await r.json()); failStreak=0; }
-    catch(e){ failStreak++; if(!LIVE&&!demoStarted&&failStreak>=3) startDemo(); }
+    catch(e){ failStreak++; if(!offline&&failStreak>=3) showOffline(); }
     setTimeout(poll,500);
   }
 

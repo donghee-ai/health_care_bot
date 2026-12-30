@@ -160,11 +160,7 @@ py -3.14 scripts/ptz_camera_track.py --port COM9 --camera 0 --drive
 ### 3.4 모델 준비 — 보통 불필요
 
 `models/movenet_thunder_int8.tflite`(7.1 MB)는 **리포에 커밋되어 있다.** clone하면 바로 있다.
-자매 리포에서 모델을 갱신할 때만 아래를 쓴다.
-
-```bash
-bash scripts/copy_model.sh    # ../unoq-companion-robot/pose/models/ -> models/
-```
+파일이 없으면 `git checkout -- models/`로 되살린다.
 
 ---
 
@@ -206,8 +202,7 @@ health_care_bot/
 │   ├── calibrate_st3215.py     중앙 재캘리브레이션 / 긴급정지
 │   ├── test_st3215_serial.py   ping/read/move/sweep/set-id/dual-spin
 │   ├── ptz_camera_track.py     PTZ 단독 테스트 (작업본, v1/v2 백업 동봉)
-│   ├── mock_serve.py           카메라·모델 없이 API/프론트만 검증 (실기 아님)
-│   └── copy_model.sh
+│   └── mock_serve.py           카메라·모델 없이 API/프론트만 검증 (실기 아님)
 ├── ptz/sketch/                 MCU 스케치 — 현재 미사용 (MCU 트랙 보류)
 ├── 3d_model/                   짐벌 하우징 3D 모델
 │   ├── source/ · 3mf/ · stl/   생성 스크립트 / 출력용 / 메시
@@ -344,8 +339,7 @@ PTZ 파라미터의 의미와 튜닝 지침: [`docs/03_algorithm_ptz_tracking.md
 > 저작권이 저자에게 유보된다(재배포·상업적 이용에 대한 허가 없음).
 
 - 추론 모델: **MoveNet Thunder INT8** (`models/movenet_thunder_int8.tflite`, 7.1 MB) —
-  기존 pose 라인 자산 재사용. **git에 포함되어 있어 clone하면 바로 쓸 수 있다**
-  (갱신할 때만 `scripts/copy_model.sh`).
+  기존 pose 라인 자산 재사용. **git에 포함되어 있어 clone하면 바로 쓸 수 있다.**
 - 서체(Pretendard·Gabarito)는 **SIL OFL 1.1**이고, OFL이 요구하는 라이선스 사본을
   `web/public/fonts/licenses/`에 동봉했다.
 
