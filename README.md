@@ -27,7 +27,7 @@ PTZ gimbal**, and **serves the mobile web app** — all from the same process.
 </tr>
 <tr>
 <td colspan="2"><sub>All four are screen recordings of <code>:8080/app</code> with <b>no speed-up</b>, taken before the December 2026 tracking and counting update — every 4th frame of a 30 fps capture, played at 7.5 fps, which is real time.
-The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live measurements from that moment, matching the table in §9.</sub></td>
+The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live measurements from that moment, close to the one-viewer row in §9.</sub></td>
 </tr>
 </table>
 
@@ -47,9 +47,9 @@ The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live
 | # | Feature | Implementation | Status |
 |---|---|---|---|
 | 1 | **Squat** counting | hip height converted to a knee angle, thresholds adapt to the recent standing pose | replayed on one recorded session; live accuracy not yet measured |
-| 2 | **Overhead press** counting | shoulder elevation elbow-shoulder-hip, 60°↔140° | works (same) |
-| 3 | **Side lateral raise** counting | same shoulder elevation angle, 35°↔80° | works (same) |
-| 4 | **PTZ auto-tracking** | two ST3215 bus servos, continuous tracking from estimated bearing and velocity + inertial recovery on loss | runs on hardware; loses targets moving at 45°/s or faster |
+| 2 | **Overhead press** counting | shoulder elevation elbow-shoulder-hip, 60°↔140° | works; 10 counted in one single-person session, multi-person accuracy not measured |
+| 3 | **Side lateral raise** counting | same shoulder elevation angle, 35°↔80° | works; same session, 10 counted |
+| 4 | **PTZ auto-tracking** | two ST3215 bus servos, continuous tracking from estimated bearing and velocity + inertial recovery on loss | runs on hardware; in simulation it loses targets at 45°/s or faster |
 | 5 | **Web app** (`:8080/app`) | live MJPEG + counters + PTZ control + telemetry | verified on hardware |
 | 6 | **Guard mode** | a fourth mode, separate from exercise. Homes immediately on entry → arms after 5 s → on person detection, tracks and captures automatically (`captures/`) → returns home after 10 s with no detection. Manual capture and a photo gallery are available from the web UI | verified on hardware |
 | 7 | **Remote access** (Tailscale Funnel) | reach `/app` from outside the local Wi-Fi | verified on hardware (§3.2) |
@@ -122,7 +122,8 @@ Stop with `docker stop health-care-bot`.
 
 ### 3.2 Remote access — from outside the local Wi-Fi (Tailscale Funnel)
 
-Set it up once; afterwards `docker/run.sh` alone opens remote access.
+Set it up once, then turn the public URL on only while you need it. If Funnel is left on, starting
+`docker/run.sh` exposes the app to the internet again.
 
 ```bash
 # once — install Tailscale on the device and log in
@@ -179,6 +180,9 @@ bash scripts/copy_model.sh    # ../unoq-companion-robot/pose/models/ -> models/
 health_care_bot/
 ├── README.md / README_KR.md    entry point (English / Korean)
 ├── THIRD_PARTY.md              third-party attribution (fonts, model, protocol)
+├── APP_GUIDE.md · APP_PLAN.md · health_care_bot_mvp_screen_plan.md   early app plans (partly outdated)
+├── app_reference.png           early app reference image
+├── design_demos/               two standalone HTML design studies
 ├── src/                        runtime (what the container executes)
 │   ├── main.py                 entry point: loop + CLI + telemetry
 │   ├── pose_utils.py           keypoint constants / letterbox / centroid helpers / draw
