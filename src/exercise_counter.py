@@ -1,4 +1,4 @@
-"""Rep counter state machine - squat (무릎 각도) / overhead·lateral (어깨 올림 각도) 공통 base.
+"""Rep counter state machine - squat (엉덩이 높이 환산 각도) / overhead·lateral (어깨 올림 각도) 공통 base.
 
 설계:
   UP (각도 > up_th) ↔ DOWN (각도 < down_th)
@@ -7,6 +7,8 @@
 함정 방지:
   - min_dwell_ms : 상태 전환 후 최소 유지 시간 - jitter 떨림 방지
   - hysteresis   : down_th < up_th - 임계 사이 진동에서 카운트 폭발 차단
+  - 연속 샘플     : 튄 값 하나로 상태가 바뀌지 않게 함
+  - max_gap_ms   : 검출이 오래 끊긴 rep은 무효
 
 기존 pose/scripts/squat_counter.py 패턴을 재사용. 종목별 임계값만 다름.
 """

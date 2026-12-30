@@ -121,7 +121,7 @@ init_app(ptz=ptz, squat_c=..., overhead_c=..., lateral_c=..., avg_fps_fn=...)
 | 상태 | 주인 | 수명 | 비고 |
 |---|---|---|---|
 | rep 카운터 3개 | `main.py` 지역 변수 | 프로세스 | HTTP에는 참조만 넘김. **3개가 항상 동시에 살아 있다** |
-| 서보 목표각 `pan_deg`/`tilt_deg` | `PTZController` | 프로세스 | 서보의 실제 위치가 아니라 **우리가 명령한 각도** |
+| 서보 목표각 `pan_deg`/`tilt_deg` | `PTZController` | 프로세스 | 서보의 실제 위치가 아니라 **우리가 명령한 각도**. 실제각은 매 프레임 따로 읽는다(`actual_pan_deg`) |
 | 추적 스무딩·복구 단계 | `PTZController` 내부 필드 | 프로세스 | 재검출 시 `_reset_recovery()`로 통째 취소 |
 | 세션(mode/status/target) | `app_state._session` | 프로세스 | DB 없음. 재시작 시 초기화 |
 | 경비 모드 무장/쿨다운/수동촬영 | `app_state._guard` | 프로세스 | 촬영 **파일**은 `captures/`에 영구 |
@@ -175,7 +175,7 @@ ptz_controller.update()      추적 판정 → 목표각(deg) 결정
 | `web/app`·`web/dist` 둘 다 없음 | `/app`이 503 + 힌트 (`web/app`은 커밋되므로 정상 클론에선 발생 안 함) | (요청 시) |
 | `captures/` 쓰기 실패 | 해당 촬영만 실패, 경비 모드는 계속 | `[guard]` 로그 없음 |
 | `/proc`·`/sys` 없음 (PC) | 텔레메트리 필드가 `null` | 없음 |
-| keypoint conf 미달 | 각도 `None` → 카운터는 상태 유지하고 넘어감 | 로그 `L=? R=?` |
+| keypoint conf 미달 | 각도 `None` → 카운터는 상태 유지. 1초 넘게 끊기면 진행 중인 rep 무효 | 로그 `L=? R=?` |
 | 미검출 지속 | PTZ 복구 사다리 진행 | 로그 `COAST`/`BACK`/`CENTER` |
 
 > **PTZ disabled는 조용하다.** 한 줄 경고 뒤 정상 실행이 계속되므로 "PTZ만 왜 안 되지"로
@@ -185,12 +185,11 @@ ptz_controller.update()      추적 판정 → 목표각(deg) 결정
 
 | 제약 | 이유 | 완화 |
 |---|---|---|
-| FPS ~11 천장 | invoke 바운드, INT8 dotprod 명령 없음 | NPU 델리게이트 (미착수) |
+| FPS ~11 천장 | invoke 바운드, INT8 dotprod 명령 없음 | NPU가 없는 칩. GPU·경량 모델 비교 (미측정) |
 | CPU 여유 17% | 추론+인코딩이 대부분 사용 | 추가 워크로드는 이 여유를 나눠 써야 함 |
 | 세션·제어권이 재시작 시 소실 | in-memory, DB 없음 | 시연 성격상 허용 |
 | 다중 동시 접속 미검증 | `/stream.mjpg`가 커넥션당 스레드 1개를 영구 점유 | 뷰어 수 실측 안 됨 |
 | 500 ms 폴링 지연 | `http.server`와 WebSocket 궁합이 나쁨 | 필요해지면 FastAPI+SSE |
-| **서보 실제 위치를 안 읽는다** | 매 프레임 read하면 버스 왕복이 늘어남 | 목표각과 실제각이 어긋나도 감지 못 함 |
 | MCU 미사용 | raw serial 경로 없음 + 배선 불가 | 보류 |
 
 ### 7-1. 코드에 남은 낡은 것 (동작에 영향)

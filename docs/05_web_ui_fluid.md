@@ -242,7 +242,7 @@ scp web/app/index.html arduino@192.168.0.50:~/health_care_bot/web/app/index.html
 
 > 🚨 **`cp design_demos/live_apple-design.html web/app/index.html`을 실행하지 말 것.**
 > 경비 모드 UI·QR 생성기·`location.origin` 수정이 통째로 롤백된다. Fluid를 되돌려야 하면
-> `backup/2026-08-08_guard_mode_qr_captures/`나 git에서 꺼낸다.
+> git 기록에서 꺼낸다(`backup/`은 2026-12-30에 제거, 커밋 `eb7311c`에 남아 있음).
 
 **정상 작업 흐름에 `npm run build`는 여전히 없다.** Fluid는 빌드 없이 파일만 고쳐 올리면
 된다(§9). 빌드는 React 시안(`web/src/`)을 다시 볼 때만 필요하고, 그 산출물은

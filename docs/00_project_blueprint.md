@@ -104,10 +104,9 @@ UNO Q에 물려 쓰고 있어서, 서보 버스 어댑터도 같은 허브에 �
 
 - 통합 파이프라인 — 웹서버 + 카메라 + MoveNet + 카운터 3종 + PTZ가 `main.py` 하나로
   동시 구동, 크래시 없음
-- **PTZ yaw 추적** — 무릎/어깨 중점 추적, 중앙 4/6 섹터 밴드, 획득→잠금으로 "도리도리" 제거
-- **손실 복구(관성)** — 프레임 밖으로 나가도 이탈 속도로 관성 추적, 못 찾으면
-  대기→복귀→중앙 순으로 물러남. 재검출 시 즉시 정상 복귀
-- 시간(deg/s) 기준 제어 — PC(29 FPS)와 UNO Q(11 FPS)에서 같은 각속도
+- **PTZ 추적 v3** — 사람의 방위각과 속도를 추정해 연속 추적. 한 사람이 크게 움직이며
+  숄더프레스를 하는 동안 98% 추적 (2026-12-24, 1회)
+- **손실 복구(관성)** — 놓치기 직전 속도로 관성 추적, 못 찾으면 대기→복귀→중앙 순으로 물러남
 - 시작 시 서보 자동 중앙 정렬 / 서보 없을 때 graceful degrade
 - 웹 `:8080/app` 단일화 + 종목 3버튼 + 실기 카메라 연동 + 모바일 접속
 - **경비 모드** — 홈 정렬 → 5초 무장 → 사람 감지 자동 촬영 → 10초 미검출 홈 복귀.
@@ -119,12 +118,14 @@ UNO Q에 물려 쓰고 있어서, 서보 버스 어댑터도 같은 허브에 �
 
 | 항목 | 상태 |
 |---|---|
-| **스쿼트 rep 신뢰성** | 실기에서 `bottom=5°`(해부학적 불가능) 가짜 rep 관측. 원인은 2D 투영 왜곡 + rep 하나가 유효 샘플 2개로 성립하는 구조. **대응 보류 중** ([`04`](04_algorithm_exercise.md) §6) |
+| **스쿼트 rep 신뢰성** | 엉덩이 높이와 선 자세 자동 보정으로 바꿨다. 기록 재생으로만 확인했고 **실제 동작 확인은 남음** ([`04`](04_algorithm_exercise.md) §6) |
+| 빠른 이동 추적 | 45°/s 이상은 시뮬레이션에서 놓침 ([`03`](03_algorithm_ptz_tracking.md) §5-1) |
+| 여러 사람이 있을 때 | 모델이 한 명만 추정한다. 미검증 |
 | 3종 임계 실측 튜닝 | 현재 값은 합리적 기본값일 뿐 — 실제 사람으로 검증 필요 |
 | 상체 프레이밍 | 숄더프레스/레터럴에서 머리 위 팔이 프레임에 남는지 실측 안 됨 |
 | 검출 안정성 | `ptz=lost`가 90프레임(~8초) 연속 나온 구간 있었음 — 거리/화각/조명 미규명 |
 | 다중 동시 접속 | `/stream.mjpg`가 커넥션당 스레드 1개 점유. 부하 미검증 |
-| NPU 델리게이트 | 조사 미착수 (FPS 올릴 유일한 큰 레버) |
+| 추론 가속 | 이 칩에는 NPU(HTP)가 없음. 내장 GPU와 Lightning 비교가 후보이며 미측정 |
 
 우선순위: [`09_performance_roadmap.md`](09_performance_roadmap.md) §2
 
@@ -136,7 +137,7 @@ health_care_bot/
 ├── src/                   런타임 — 컨테이너가 실행하는 전부
 │   ├── main.py            통합 진입점: 루프 + CLI + 텔레메트리
 │   ├── pose_utils.py      keypoint 상수 / letterbox / 중심점 헬퍼 / draw
-│   ├── angles.py          knee_angle, shoulder_elev_angle, pick_angle
+│   ├── angles.py          SquatDepth, knee_angle, shoulder_elev_angle, pick_angle
 │   ├── exercise_counter.py  RepCounter + Squat/OverheadPress/LateralRaise
 │   ├── ptz_controller.py  PTZ 추적 + 손실 복구 + 서보 직결
 │   ├── st3215_bus.py      ST3215 프로토콜 저수준 드라이버
@@ -153,7 +154,8 @@ health_care_bot/
 ├── ptz/sketch/            MCU 스케치 — 현재 미사용
 ├── 3d_model/              짐벌 하우징 3D 모델 (STEP/STL + 생성 스크립트)
 ├── captures/              경비 모드 촬영 산출물 (jpg + guard_log.jsonl) — gitignore
-├── docs/                  §6
+├── tests/                 추적·카운터 가상 시험 + 실기 기록 재생
+└── docs/                  §6
 ```
 
 ## 6. 문서 지도
@@ -179,6 +181,9 @@ health_care_bot/
 |---|---|
 | [`history/`](history/) | 의사결정·작업 경위. **한 사건 한 파일**, `YYYY-MM-DD_NN_주제.md` |
 | [`issues/`](issues/) | 문제와 재발 방지. 증상 → 원인 → 해결 → 재발 방지 |
+
+추적·카운팅의 가장 최신 변경은
+[`history/2026-12-30_01`](history/2026-12-30_01_tracking_v3_and_rep_counting.md)이다.
 
 세션 인수인계는 history의 `*_session_handoff.md`가 담당한다. 가장 최신:
 [`history/2026-08-08_01_session_handoff.md`](history/2026-08-08_01_session_handoff.md).

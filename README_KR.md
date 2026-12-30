@@ -24,7 +24,7 @@ Arduino UNO Q (Qualcomm Dragonwing QRB2210, Quad-core Cortex-A53 + STM32U585) �
 <sub><b>PTZ 자동 추적</b> — 사람을 따라 짐벌이 팬(배경이 바뀐다) · 프레임 이탈 후 재획득 · <code>EDGE</code>↔<code>IN_FRAME</code></sub></td>
 </tr>
 <tr>
-<td colspan="2"><sub>전부 <code>:8080/app</code> 화면녹화이고 <b>배속이 없다</b> — 30 fps 원본에서 4프레임마다 뽑아 7.5 fps로 재생하므로 실제 속도 그대로다.
+<td colspan="2"><sub>전부 <code>:8080/app</code> 화면녹화이고(2026-12 추적·카운팅 수정 전 버전) <b>배속이 없다</b> — 30 fps 원본에서 4프레임마다 뽑아 7.5 fps로 재생하므로 실제 속도 그대로다.
 화면의 <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b>가 그때 실측값이고, §9의 성능 표와 같은 값이다.</sub></td>
 </tr>
 </table>
@@ -47,7 +47,7 @@ Arduino UNO Q (Qualcomm Dragonwing QRB2210, Quad-core Cortex-A53 + STM32U585) �
 | 1 | **스쿼트** 카운팅 | 엉덩이 높이를 무릎 각도로 환산, 최근 선 자세에 맞춰 임계 자동 보정 | 기록 1건 재생으로 확인, 실제 동작 정확도는 미측정 |
 | 2 | **숄더프레스**(팔 위로) 카운팅 | 어깨 올림 각도 elbow-shoulder-hip, 60°↔140° | 동작(임계 실측 튜닝 남음) |
 | 3 | **사이드 레터럴 레이즈** 카운팅 | 같은 어깨 올림 각도, 35°↔80° | 동작(임계 실측 튜닝 남음) |
-| 4 | **PTZ 자동 추적** | ST3215 버스 서보 2축, 종목별 상체/하체 프레이밍 + 손실 시 관성 복구 | 실기 검증됨 |
+| 4 | **PTZ 자동 추적** | ST3215 버스 서보 2축, 사람의 방위각·속도를 추정해 연속 추적 + 손실 시 관성 복구 | 실기 동작. 45°/s 이상 빠른 이동은 놓침 |
 | 5 | **웹앱**(`:8080/app`) | 라이브 MJPEG + 카운터 + PTZ 조작 + 텔레메트리 | 실기 동작 |
 | 6 | **경비 모드** | 운동과 분리된 4번째 모드. 전환 즉시 홈 정렬 → 5초 무장 → 사람 감지 시 추적+자동촬영(`captures/`) → 10초 미검출 시 홈 복귀. 웹에서 수동 촬영/사진 갤러리도 가능 | 실기 검증됨 |
 | 7 | **원격 접속**(Tailscale Funnel) | 같은 Wi-Fi가 아니어도 외부에서 `/app` 접속 가능 | 실기 검증됨(§3.2) |
@@ -71,11 +71,11 @@ Arduino UNO Q (Qualcomm Dragonwing QRB2210, Quad-core Cortex-A53 + STM32U585) �
       |
       +--> 17 keypoint (y, x, conf)
              |
-             +--> angles.py        무릎 / 어깨올림 각도
+             +--> angles.py        엉덩이 높이(스쿼트) / 어깨올림 각도
              |      v
-             |    exercise_counter.py   RepCounter (히스테리시스 + dwell) --> rep++
+             |    exercise_counter.py   RepCounter (히스테리시스 + 연속 샘플) --> rep++
              |
-             +--> ptz_controller.py  목표점 산출 -> 섹터/데드존 판정 -> deg/s 제어
+             +--> ptz_controller.py  방위각·속도 추정 -> 채택 판정 -> 연속 제어
              |      v
              |    st3215_bus.py (pyserial, 1 Mbaud, half-duplex)
              |      v
@@ -179,7 +179,7 @@ health_care_bot/
 ├── src/                        런타임 (컨테이너가 실행)
 │   ├── main.py                 통합 진입점: 루프 + CLI + 텔레메트리
 │   ├── pose_utils.py           keypoint 상수 / letterbox / 중심점 헬퍼 / draw
-│   ├── angles.py               knee_angle, shoulder_elev_angle, pick_angle
+│   ├── angles.py               SquatDepth, knee_angle, shoulder_elev_angle, pick_angle
 │   ├── exercise_counter.py     RepCounter + Squat/OverheadPress/LateralRaise
 │   ├── ptz_controller.py       PTZ 추적 + 손실 복구 + 서보 직결
 │   ├── st3215_bus.py           ST3215 프로토콜 저수준 드라이버
@@ -210,7 +210,8 @@ health_care_bot/
 ├── 3d_model/                   짐벌 하우징 3D 모델
 │   ├── source/ · 3mf/ · stl/   생성 스크립트 / 출력용 / 메시
 │   └── validation/ · preview/  간섭 검증 스키마 / 미리보기
-├── docs/                       ← 아래 §5
+├── tests/                      추적·카운터 가상 시험 + 실기 기록 재생
+└── docs/                       ← 아래 §5
 ```
 
 ---
@@ -230,7 +231,8 @@ health_care_bot/
 | 08 | [`08_troubleshooting.md`](docs/08_troubleshooting.md) | 증상 → 원인 함정 색인 |
 | 09 | [`09_performance_roadmap.md`](docs/09_performance_roadmap.md) | 성능 실측 + 다음 할 일 우선순위 |
 | — | [`docs/history/`](docs/history/) · [`docs/issues/`](docs/issues/) | 기록(append-only) — 한 사건 한 파일 |
-| — | [`docs/history/2026-09-09_01`](docs/history/2026-09-09_01_repo_clonability_fixed_deploy_ui_committed.md) | **가장 최신** — 배포 UI를 `web/app/`으로 커밋, Dockerfile CMD·mock_serve 수정 |
+| — | [`docs/history/2026-12-30_01`](docs/history/2026-12-30_01_tracking_v3_and_rep_counting.md) | **가장 최신** — 추적 v3, 스쿼트 엉덩이 높이 기준, NPU 계획 정정 |
+| — | [`docs/history/2026-09-09_01`](docs/history/2026-09-09_01_repo_clonability_fixed_deploy_ui_committed.md) | 배포 UI를 `web/app/`으로 커밋, Dockerfile CMD·mock_serve 수정 |
 | — | [`docs/history/2026-08-08_01_session_handoff.md`](docs/history/2026-08-08_01_session_handoff.md) | 실기 맥락 — 경비 모드, PTZ 버그 3건, Tailscale 원격접속 |
 | — | [`web/ARCHITECTURE.md`](web/ARCHITECTURE.md) · [`APP_GUIDE.md`](APP_GUIDE.md) | 웹앱 설계 근거 / React 시절 실행 가이드(일부 낡음) |
 | — | [`donghee-ai/unoq-edge-ai-lines`](https://github.com/donghee-ai/unoq-edge-ai-lines) | **자매 리포** — Vision/Pose/ASR 3 라인 실측 기록. 본 라인의 모델 출처 |
@@ -250,14 +252,12 @@ health_care_bot/
 | `--serve` | `0` | HTTP 포트 (0 = 비활성) |
 | `--conf` | `0.3` | keypoint confidence 임계 |
 | `--side` | `better` | 좌/우 각도 선택: 둘 다 보이면 평균, 한쪽만 보이면 그쪽 |
-| `--squat-down-th` / `--squat-up-th` | 110 / 140 | 스쿼트 임계(상한, 실행 중 선 자세에 맞춰 보정) |
+| `--squat-down-th` / `--squat-up-th` | 110 / 140 | 110은 앉음 임계의 상한. 실제 판정은 선 자세에 맞춰 자동 보정하며 140은 표시용 |
 | `--overhead-down-th` / `--overhead-up-th` | 60 / 140 | 숄더프레스 임계 |
 | `--lateral-down-th` / `--lateral-up-th` | 35 / 80 | 레터럴 임계 |
 | `--min-dwell-ms` | `200` | 상태 전환 후 최소 유지 시간 |
 | `--idle-skip-draw` | off | 스트림 뷰어 0명이면 그리기+인코딩 skip (연산 집중 모드) |
-| `--sector-side` | `1/6` | 좌우 섹터 폭 → 중앙 4/6 밴드 유지 |
 | `--pitch-target-y` / `--pitch-deadzone` | 0.62 / 0.20 | 하체(스쿼트) 프레이밍 |
-| `--track-scale` / `--both-knee-scale` | 0.5 / 0.5 | 추적 속도 배율 (양 무릎 보이면 총 1/4) |
 | `--frame-out-grace` | `15` | 미검출 N프레임 후 LOST 표시 |
 
 PTZ 파라미터의 의미와 튜닝 지침: [`docs/03_algorithm_ptz_tracking.md`](docs/03_algorithm_ptz_tracking.md) §11.
@@ -329,9 +329,10 @@ PTZ 파라미터의 의미와 튜닝 지침: [`docs/03_algorithm_ptz_tracking.md
 | CPU 클럭 | 2016 MHz 전 코어 = 최대 | 거버너로 더 올릴 여지 없음 |
 | 온도 | 51~73°C | throttle 전 |
 
-FPS를 올리는 유일한 큰 레버는 **NPU/DSP 델리게이트**(Hexagon HTP · QNN/LiteRT)다 —
-이 CPU에는 `asimddp`(INT8 dotprod)가 없어 INT8 고속 커널을 못 쓴다. 근거와 착수 지점:
-[`docs/history/2026-07-21_02`](docs/history/2026-07-21_02_session_handoff.md) §4.
+추론은 전부 CPU에서 한다. QRB2210에는 NPU(Hexagon HTP)가 없고, 이 CPU에는
+`asimddp`(INT8 dotprod)가 없어 INT8 고속 커널도 못 쓴다. 남은 후보는 내장 GPU(Adreno 702)와
+더 가벼운 모델이며 **아직 재지 않았다.** 상세:
+[`docs/09_performance_roadmap.md`](docs/09_performance_roadmap.md) §2.
 
 ---
 

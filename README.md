@@ -26,7 +26,7 @@ PTZ gimbal**, and **serves the mobile web app** — all from the same process.
 <sub><b>PTZ auto-tracking</b> — the gimbal pans to follow (watch the background change) · reacquires after the subject leaves frame · <code>EDGE</code>↔<code>IN_FRAME</code></sub></td>
 </tr>
 <tr>
-<td colspan="2"><sub>All four are screen recordings of <code>:8080/app</code> with <b>no speed-up</b> — every 4th frame of a 30 fps capture, played at 7.5 fps, which is real time.
+<td colspan="2"><sub>All four are screen recordings of <code>:8080/app</code> with <b>no speed-up</b>, taken before the December 2026 tracking and counting update — every 4th frame of a 30 fps capture, played at 7.5 fps, which is real time.
 The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live measurements from that moment, matching the table in §9.</sub></td>
 </tr>
 </table>
@@ -49,7 +49,7 @@ The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live
 | 1 | **Squat** counting | hip height converted to a knee angle, thresholds adapt to the recent standing pose | replayed on one recorded session; live accuracy not yet measured |
 | 2 | **Overhead press** counting | shoulder elevation elbow-shoulder-hip, 60°↔140° | works (same) |
 | 3 | **Side lateral raise** counting | same shoulder elevation angle, 35°↔80° | works (same) |
-| 4 | **PTZ auto-tracking** | two ST3215 bus servos, per-exercise upper/lower-body framing + inertial recovery on loss | verified on hardware |
+| 4 | **PTZ auto-tracking** | two ST3215 bus servos, continuous tracking from estimated bearing and velocity + inertial recovery on loss | runs on hardware; loses targets moving at 45°/s or faster |
 | 5 | **Web app** (`:8080/app`) | live MJPEG + counters + PTZ control + telemetry | verified on hardware |
 | 6 | **Guard mode** | a fourth mode, separate from exercise. Homes immediately on entry → arms after 5 s → on person detection, tracks and captures automatically (`captures/`) → returns home after 10 s with no detection. Manual capture and a photo gallery are available from the web UI | verified on hardware |
 | 7 | **Remote access** (Tailscale Funnel) | reach `/app` from outside the local Wi-Fi | verified on hardware (§3.2) |
@@ -75,11 +75,11 @@ preserves each count.
       |
       +--> 17 keypoints (y, x, conf)
              |
-             +--> angles.py        knee / shoulder-elevation angles
+             +--> angles.py        hip height (squat) / shoulder-elevation angle
              |      v
-             |    exercise_counter.py   RepCounter (hysteresis + dwell) --> rep++
+             |    exercise_counter.py   RepCounter (hysteresis + consecutive samples) --> rep++
              |
-             +--> ptz_controller.py  target point -> sector/deadzone decision -> deg/s control
+             +--> ptz_controller.py  bearing/velocity estimate -> accept check -> continuous control
              |      v
              |    st3215_bus.py (pyserial, 1 Mbaud, half-duplex)
              |      v
@@ -182,7 +182,7 @@ health_care_bot/
 ├── src/                        runtime (what the container executes)
 │   ├── main.py                 entry point: loop + CLI + telemetry
 │   ├── pose_utils.py           keypoint constants / letterbox / centroid helpers / draw
-│   ├── angles.py               knee_angle, shoulder_elev_angle, pick_angle
+│   ├── angles.py               SquatDepth, knee_angle, shoulder_elev_angle, pick_angle
 │   ├── exercise_counter.py     RepCounter + Squat/OverheadPress/LateralRaise
 │   ├── ptz_controller.py       PTZ tracking + loss recovery + direct servo control
 │   ├── st3215_bus.py           low-level ST3215 protocol driver
@@ -199,6 +199,7 @@ health_care_bot/
 ├── scripts/                    benchmarks and tools (not runtime)
 ├── ptz/sketch/                 MCU sketch — unused (MCU track on hold)
 ├── 3d_model/                   gimbal housing (source · 3mf · stl · validation · preview)
+├── tests/                      tracking/counter simulations + replay of recorded sessions
 └── docs/                       see §5
 ```
 
@@ -237,14 +238,12 @@ Full list: `python3 src/main.py --help`.
 | `--serve` | `0` | HTTP port (0 = off) |
 | `--conf` | `0.3` | keypoint confidence threshold |
 | `--side` | `better` | left/right angle selection: average if both visible, otherwise the visible one |
-| `--squat-down-th` / `--squat-up-th` | 110 / 140 | squat thresholds (upper bound; adapted to the standing pose at runtime) |
+| `--squat-down-th` / `--squat-up-th` | 110 / 140 | 110 caps the "down" threshold; the actual decision adapts to the standing pose, and 140 is display-only |
 | `--overhead-down-th` / `--overhead-up-th` | 60 / 140 | overhead press thresholds |
 | `--lateral-down-th` / `--lateral-up-th` | 35 / 80 | lateral raise thresholds |
 | `--min-dwell-ms` | `200` | minimum hold time after a state transition |
 | `--idle-skip-draw` | off | skip draw+encode when no stream viewer (compute-focused mode) |
-| `--sector-side` | `1/6` | side sector width → keeps a central 4/6 band |
 | `--pitch-target-y` / `--pitch-deadzone` | 0.62 / 0.20 | lower-body (squat) framing |
-| `--track-scale` / `--both-knee-scale` | 0.5 / 0.5 | tracking speed multipliers (1/4 total when both knees are visible) |
 | `--frame-out-grace` | `15` | frames without detection before LOST |
 
 PTZ parameter meanings and tuning: [`docs/03_algorithm_ptz_tracking.md`](docs/03_algorithm_ptz_tracking.md) §11.
@@ -312,8 +311,9 @@ Full index: [`docs/08_troubleshooting.md`](docs/08_troubleshooting.md).
 | CPU clock | 2016 MHz on all cores = maximum | no governor headroom left |
 | Temperature | 51–73 °C | below throttle |
 
-The only large lever for FPS is an **NPU/DSP delegate** (Hexagon HTP · QNN/LiteRT) — this
-CPU lacks `asimddp` (INT8 dot product), so it cannot use fast INT8 kernels.
+All inference runs on the CPU. QRB2210 has no NPU (Hexagon HTP), and this CPU lacks `asimddp`
+(INT8 dot product), so fast INT8 kernels are unavailable too. The remaining candidates are the
+on-chip Adreno 702 GPU and a lighter model; **neither has been measured yet.**
 
 ---
 

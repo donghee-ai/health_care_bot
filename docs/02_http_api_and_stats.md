@@ -135,13 +135,18 @@ _CONTROL_LOCK_MS = 60_000     # claim 후 60초
   "angle_deg": { "left": 168.2, "right": 171.0, "used": 169.6 },
   "person_center_norm": [0.51, 0.62],   // (x, y) 정규화 — 추적점과 별개
   "squat":    { "name": "squat", "state": "UP", "reps": 7,
+                "aborted": 0,              // 끊김 등으로 무효가 된 rep
+                "stand_deg": 158.0,        // 추정한 선 자세 (스쿼트만, 나머지는 null)
                 "deepest_overall_deg": 88.1, "last_rep_min_deg": 92.4,
                 "current_down_min_deg": null,
-                "thresholds_deg": { "down": 100.0, "up": 140.0 } },
+                "thresholds_deg": { "down": 110.0, "up": 140.0 } },
   "overhead": { ... }, "lateral": { ... },   // 같은 형태, 항상 셋 다 존재
   "ptz": {
     "enabled": true, "state": "in_frame|edge|lost", "locked": false,
     "track_mode": "lower|upper|guard",     // 현재 추적 프레이밍 (03 §2)
+    "tracking": true, "person_score": 0.78, // 채택 상태와 사람 점수 (03 §4)
+    "bearing_deg": 184.0, "bearing_vel": 2.1, // 사람의 방위각과 속도(deg/s) 추정
+    "actual_pan_deg": 183.1, "read_errors": 0, // 서보 실제 yaw각, 읽기 실패 누적
     "miss_frames": 0,
     "guard_at_home": null,                 // guard 모드일 때만 bool, 아니면 null
     "target_norm": [0.49, 0.61],
@@ -194,7 +199,7 @@ _CONTROL_LOCK_MS = 60_000     # claim 후 60초
   직전 샘플과의 차분이 필요하다. 프론트는 이때 `—`를 표시해야 한다.
 - **`cpu_percent`는 디바이스 전체 부하다.** 컨테이너 안에서도 `/proc/stat`은 호스트
   전체를 보여준다(procfs는 네임스페이스 분리 안 됨). 이 프로세스만의 사용률이 아니다.
-- **`ptz.pan_deg`는 우리가 명령한 목표각이다.** 서보의 실제 위치를 읽어오지 않는다.
+- **`ptz.pan_deg`는 우리가 명령한 목표각이다.** 실제 위치는 `ptz.actual_pan_deg`다.
   중앙 기준 상대각이 필요하면 `pan_offset_deg`를 쓴다.
 - **`person_center_norm` ≠ `ptz.target_norm`.** 전자는 표시용 중심점(스쿼트는 무릎 가중
   평균), 후자가 실제 추적점이다. 레티클을 그릴 때 어느 쪽을 쓸지 의도적으로 골라야 한다.

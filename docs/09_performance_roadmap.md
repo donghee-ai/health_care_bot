@@ -20,7 +20,11 @@
 > 사람 없음. `docker stats` 기준 컨테이너 메모리는 53.8 MiB.
 > **RSS만 과거값과 2배 차이가 났고 나머지는 전부 기존 서술 범위와 일치했다.**
 
-**결론: 시스템은 invoke(추론) 바운드다.** 모델을 안 바꾸면 유일한 큰 레버는 NPU 델리게이트다.
+**결론: 시스템은 invoke(추론) 바운드다.** QRB2210에는 NPU(Hexagon HTP)가 없으므로, 남은 후보는 내장 GPU와
+더 가벼운 모델이다. 둘 다 아직 재지 않았다.
+
+> 2026-12-24 추적·카운팅 수정 후 실기에서 10.1~11.3 FPS로 관측했다. 뷰어 수와 조건을 맞춘
+> 재측정이 아니므로 위 표는 고치지 않았다.
 
 ## 1. 왜 FPS가 안 오르나
 
@@ -50,23 +54,22 @@ draw/encode 구간   : 1코어만 (3코어 유휴)
 
 | # | 방법 | 기대 | 상태 |
 |---|---|---|---|
-| 1 | **NPU/DSP 델리게이트** (Qualcomm Hexagon HTP · QNN/LiteRT) | **큼** — INT8 전용 하드웨어로 오프로드하면 CPU도 풀린다 | **미착수 (최우선)** |
-| 2 | Adreno GPU 델리게이트 | 애매 — GPU는 FP16 선호, INT8엔 불리 | 미검토 |
-| 3 | 클럭/거버너 | 없음 — 이미 최대 | 확인 완료 |
-| 4 | 발열 관리 | 부스트 아님 — soak에서 클럭 유지용 | — |
-| 5 | 스레드/파이프라인 (draw·encode를 다음 invoke와 겹침) | 소폭 ~10%, 복잡도↑ | 미착수 |
-| — | 모델 교체 (Thunder → Lightning) | 큼 | **사용자 지시로 제외** |
+| 1 | 내장 GPU (Adreno 702) 델리게이트 | 모름 — GPU는 FP16을 선호해 INT8엔 불리할 수 있음 | 보드에서 OpenCL·Vulkan 인식까지만 확인. 추론 속도 미측정 |
+| 2 | 더 가벼운 모델 (MoveNet Lightning) | 빨라지지만 정확도가 떨어질 수 있음 | 미측정. 채택하지 않은 상태 (§6) |
+| 3 | 스레드/파이프라인 (draw·encode를 다음 invoke와 겹침) | 소폭 ~10%, 복잡도↑ | 미착수 |
+| 4 | 클럭/거버너 | 없음 — 이미 최대 | 확인 완료 |
+| 5 | 발열 관리 | 부스트 아님 — soak에서 클럭 유지용 | — |
+| — | ~~NPU(Hexagon HTP) 델리게이트~~ | — | **제외** — QRB2210에 해당 하드웨어가 없음 |
 
-### 2-1. NPU 델리게이트 — 착수 지점
+### 2-1. NPU 계획을 뺀 이유
 
-CPU에 `asimddp`가 없어 INT8 고속 커널을 못 쓰는 상황이므로, INT8 전용 하드웨어로 넘기는 것이
-정공법이다. 다음 세션에서 확인할 것:
+이 문서는 한때 Hexagon HTP 델리게이트를 최우선으로 적었다. QRB2210에는 HTP가 없어 성립하지
+않는 계획이었다. 자매 리포에서도 다른 칩용으로 컴파일된 Qualcomm AI Hub 모델이 이 칩에서
+실행되지 않는 것을 확인했다
+([`unoq-edge-ai-lines`](https://github.com/donghee-ai/unoq-edge-ai-lines)).
 
-1. 디바이스에 **Hexagon/QNN 라이브러리가 있는지** (`libQnn*` 계열 탐색)
-2. `ai_edge_litert`의 **델리게이트 API**로 붙일 수 있는지
-3. **AI Hub QNN 컴파일 모델이 필요한지** (현재 TFLite INT8을 그대로 쓸 수 있는지)
-
-정확도를 버리지 않고 FPS를 올리는 유일한 경로라 우선순위가 가장 높다.
+다음에 할 일은 같은 입력으로 **CPU INT8 · GPU FP16 · Lightning**의 속도와 정확도를 함께
+비교하는 것이다.
 
 ## 3. `--idle-skip-draw` — 검증된 소폭 이득
 
@@ -108,8 +111,8 @@ CPU에 `asimddp`가 없어 INT8 고속 커널을 못 쓰는 상황이므로, INT
 ### 5-1. 실측이 필요한 것 (코드 작업 아님, 최우선)
 
 1. **운동 3종을 실제 사람으로 카운팅 검증 + 임계 튜닝** — 현재 값은 합리적 기본값일 뿐이다.
-   누락/중복을 보고 조정한다. 스쿼트는 **발목까지 프레임에 들어오는 거리**에서 해야 각도가
-   나온다. 레터럴은 팔꿈치를 곧게, 정면 응시.
+   누락/중복을 보고 조정한다. 스쿼트는 **어깨부터 무릎까지** 보이게 서고, 카메라 위치를
+   바꿔 가며 확인한다. 레터럴은 팔꿈치를 곧게, 정면 응시.
 2. **PTZ 상체 프레이밍 실측** — 숄더프레스/레터럴에서 머리 위 팔이 프레임에 남는지. 잘리면
    `ptz_controller.py::pitch_target_y_upper`를 0.64 → 0.68~0.72로.
 3. **스쿼트 회귀 확인** — 종목 개편·추적 분리 이후에도 종전과 동일하게 추적·카운트되는지.
@@ -118,7 +121,7 @@ CPU에 `asimddp`가 없어 INT8 고속 커널을 못 쓰는 상황이므로, INT
 
 ### 5-2. 그다음
 
-5. **NPU 델리게이트 가능성 조사** (§2-1)
+5. **GPU·Lightning 속도와 정확도 비교** (§2)
 6. ~~웹 계층 확정~~ — **2026-09-08 Fluid로 확정.** 남은 일은 결정이 아니라 정리다:
    보관된 `web/src/` React 계층과 `web/DESIGN.md`·`APP_GUIDE.md`를 지울지 남길지
 7. soak(장시간) 측정 — 온도 추이와 클럭 유지 확인
@@ -127,13 +130,13 @@ CPU에 `asimddp`가 없어 INT8 고속 커널을 못 쓰는 상황이므로, INT
 
 | 항목 | 내용 |
 |---|---|
-| **스쿼트 2샘플 rep** | 검출이 끊긴 구간에서 가짜 rep이 성립한다. 후보: DOWN 구간에 유효 샘플 N개 요구 → [`04`](04_algorithm_exercise.md) §6 |
+| ~~**스쿼트 2샘플 rep**~~ | **대응함(2026-12-24)** — 엉덩이 높이 지표와 연속 샘플 조건. 실제 동작 확인은 남음 → [`04`](04_algorithm_exercise.md) §6 |
 | **`coast_frames`가 프레임 기준** | 시간 기준(`coast_duration_s`)으로 바꾸고 감쇠도 시간당으로 환산 → [`03`](03_algorithm_ptz_tracking.md) §12 |
 | `coast_fov_deg` 추정값 | 60°는 실측이 아니다. 보정법은 [`03`](03_algorithm_ptz_tracking.md) §11 |
 | ~~**Dockerfile CMD 낡음**~~ | **해소(2026-09-09)** — `--mode squat`로 정정 |
-| **PTZ 쿨다운 기본값이 두 군데** | `ptz_controller.py`의 80 ms는 죽은 값이고 `main.py` CLI의 250 ms가 실동작값이다. 코드만 읽으면 오해한다 → [`03`](03_algorithm_ptz_tracking.md) §7 |
+| **PTZ 쿨다운 기본값이 두 군데** | `ptz_controller.py`의 80 ms는 죽은 값이고 `main.py` CLI의 0 ms(매 프레임)가 실동작값이다. 코드만 읽으면 오해한다 → [`03`](03_algorithm_ptz_tracking.md) §7 |
 | ~~**`scripts/mock_serve.py` 깨짐**~~ | **해소(2026-09-09)** — 카운터 3종으로 교체, 기동 확인 |
-| 서보 실제각 미확인 | 목표각과 어긋나도 감지 못 함 |
+| 쓰지 않는 추적 옵션 | `--sector-side`·`--track-scale`·`--both-knee-scale`은 v3에서 효과가 없다. 제거할지 판단 필요 → [`03`](03_algorithm_ptz_tracking.md) §11 |
 | 다중 접속 부하 | `/stream.mjpg`가 커넥션당 스레드 1개 점유. 실측 안 됨 |
 
 ## 6. 보류 / 기각된 방향
@@ -148,7 +151,8 @@ CPU에 `asimddp`가 없어 INT8 고속 커널을 못 쓰는 상황이므로, INT
 
 ## 7. 관련 히스토리
 
-- [`history/2026-07-21_02`](history/2026-07-21_02_session_handoff.md) — 성능 조사 결론(§1·§2)의 1차 출처
+- [`history/2026-12-30_01`](history/2026-12-30_01_tracking_v3_and_rep_counting.md) — NPU 계획 정정
+- [`history/2026-07-21_02`](history/2026-07-21_02_session_handoff.md) — 성능 조사 결론(§1)의 1차 출처. NPU 계획은 틀린 내용
 - [`history/2026-07-19_03`](history/2026-07-19_03_cpu_usage_telemetry.md) — CPU 사용률 계측 추가 + 83% 발견
 - [`history/2026-07-15_01`](history/2026-07-15_01_framegrabber_verified_latency_fixed_fps_unchanged.md) — 지연과 FPS가 다른 지표임을 실측
 - [`history/2026-08-08_01`](history/2026-08-08_01_session_handoff.md) — **최신 세션 맥락과 남은 일**
