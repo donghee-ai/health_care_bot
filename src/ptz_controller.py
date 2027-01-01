@@ -17,6 +17,7 @@
 시리얼 미지정/열기 실패/서보 무응답이면 disabled 모드 - 추적 상태 계산만 하고
 서보 명령은 안 보냄 (웹 UI는 그대로 동작).
 """
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -143,7 +144,19 @@ class PTZController:
 
     ambiguous_max_s: float = 20.0        # 놓친 뒤 애매한 대상을 멈춰서 지켜보는 최대 시간
 
+    # 둘러보기: 사람을 놓치고 중앙으로 돌아온 뒤에도 안 보이면 좌우를 한 번 천천히 훑는다.
+    # 기다리는 시간은 동희 결정(2027-01-01). 운동 중 가장 길게 놓친 때가 약 5초(종목 변경)였다.
+    search_after_s: float = 10.0         # 아무도 안 보인 시간. 0이면 둘러보지 않는다
+    search_span_deg: float = 60.0        # 중앙에서 좌우로 이만큼
+    search_deg_per_s: float = 20.0
+    search_rearm_frames: int = 5         # 확실한 사람을 이만큼 봐야 다음에 또 둘러본다
+
     # 내부 상태
+    _bus_lock: object = field(default_factory=threading.Lock, init=False, repr=False)
+    _gone_s: float = field(default=0.0, init=False)
+    _search_path: list = field(default_factory=list, init=False)
+    _search_armed: bool = field(default=False, init=False)     # 사람을 본 적이 있어야 '놓친' 것이다
+    _strong_frames: int = field(default=0, init=False)
     _ambiguous_s: float = field(default=0.0, init=False)
     _hist: object = field(default_factory=lambda: deque(maxlen=30), init=False, repr=False)
     _sent: list = field(default_factory=lambda: [180.0, 180.0], init=False)
@@ -163,7 +176,7 @@ class PTZController:
     _last_yaw_vel: float = field(default=0.0, init=False)      # 마지막 yaw 각속도 (deg/s, 부호 포함)
     _prev_smooth_x: Optional[float] = field(default=None, init=False)
     _last_subject_vel: float = field(default=0.0, init=False)  # 화면 내 피사체 속도 (정규화 x/초)
-    _recover_stage: str = field(default="none", init=False)    # none|coast|hold|returned|centered
+    _recover_stage: str = field(default="none", init=False)    # none|coast|hold|returned|centered|search
     _coast_vel: float = field(default=0.0, init=False)
     _coast_left: int = field(default=0, init=False)
     _pre_coast_pan: Optional[float] = field(default=None, init=False)
@@ -245,7 +258,9 @@ class PTZController:
         if not self.enabled or self._ser is None:
             return False
         try:
-            bus.write_pos_ex(self._ser, servo_id, deg, speed=self.servo_speed, acc=self.servo_acc)
+            # 웹 요청 스레드와 메인 루프가 같은 선을 쓴다. 명령과 응답이 섞이지 않게 한 번에 하나만
+            with self._bus_lock:
+                bus.write_pos_ex(self._ser, servo_id, deg, speed=self.servo_speed, acc=self.servo_acc)
             self._sent[0 if servo_id == self.yaw_id else 1] = deg
             return True
         except Exception as e:
@@ -260,6 +275,14 @@ class PTZController:
 
     def set_auto_track(self, enabled: bool):
         self.auto_track_enabled = bool(enabled)
+        if not self.auto_track_enabled:
+            self._stop_search()
+
+    def _stop_search(self):
+        """직접 조작이나 모드 변경이 들어오면 둘러보기를 그만둔다. 다시 시작하지 않는다."""
+        self._gone_s, self._search_armed = 0.0, False
+        if self._recover_stage == "search":
+            self._recover_stage = "centered"
 
     def set_track_mode(self, exercise_or_mode: str):
         """운동 종목(또는 'guard')에 맞춰 추적 타깃/프레이밍 전환.
@@ -281,6 +304,7 @@ class PTZController:
             self.locked = False
             self._centered = 0
             if new_mode == "guard":
+                self._stop_search()
                 self.center()
                 self._guard_lost_since_ms = None
                 self._guard_at_home = True
@@ -312,6 +336,7 @@ class PTZController:
         self._centered = 0
 
     def manual_center(self):
+        self._stop_search()
         self.center()
 
     # ---------- 추적 ----------
@@ -405,6 +430,22 @@ class PTZController:
             self._stage_since_ms = now_ms
             return self._emit_yaw(now_ms, "CENTER", force=True)
 
+        if self._recover_stage == "centered" and self._search_armed and self.search_after_s > 0 \
+                and (self._gone_s >= self.search_after_s or self._ambiguous_s >= self.ambiguous_max_s):
+            self._search_armed = False
+            self._recover_stage = "search"
+            self._search_path = [self._clamp(self.yaw_center + d, self.yaw_min, self.yaw_max)
+                                 for d in (-self.search_span_deg, self.search_span_deg, 0.0)]
+        if self._recover_stage == "search":
+            step = self.search_deg_per_s * dt_s
+            self.pan_deg += self._clamp(self._search_path[0] - self.pan_deg, -step, step)
+            if abs(self._search_path[0] - self.pan_deg) < 1e-6:
+                self._search_path.pop(0)
+                if not self._search_path:
+                    self._recover_stage = "centered"
+                    return self._emit_yaw(now_ms, "SEARCH", force=True)
+            return self._emit_yaw(now_ms, "SEARCH")
+
         return None                      # centered - 사람 찾을 때까지 그대로 대기
 
     def _guard_home(self, now_ms: float) -> Optional[str]:
@@ -438,8 +479,9 @@ class PTZController:
         pos = self._hist[-1][1:] if self._hist else (self.pan_deg, self.tilt_deg)
         if self.enabled and self._ser is not None:
             try:
-                pos = (bus.read_position_deg(self._ser, self.yaw_id),
-                       bus.read_position_deg(self._ser, self.pitch_id))
+                with self._bus_lock:
+                    pos = (bus.read_position_deg(self._ser, self.yaw_id),
+                           bus.read_position_deg(self._ser, self.pitch_id))
             except Exception as e:
                 self.n_read_errors += 1
                 if self.n_read_errors in (1, 10, 100):
@@ -556,13 +598,15 @@ class PTZController:
         accepted = False
         if ex is not None:
             bearing = pan0 + self.yaw_sign * ex * self.coast_fov_deg
-            accepted = self._accept(bearing, self.person_score, now_ms, dt_s)
+            # 둘러보는 중에는 확실한 사람에게만 멈춘다 (의자 같은 약한 검출에 붙잡히지 않게)
+            if self._recover_stage != "search" or self.person_score >= self.acquire_score:
+                accepted = self._accept(bearing, self.person_score, now_ms, dt_s)
             self._smooth_x = ex + 0.5
             if ey is not None:
                 self._smooth_y = ey + 0.5      # 0.5 = 목표 높이에 정확히 있음
 
         if not accepted:
-            if ex is not None and not self._tracking:
+            if ex is not None and not self._tracking and self._recover_stage != "search":
                 # 사람인지 애매한 대상 - 멈춰서 지켜본다. 복구 단계는 취소하지 않고 잠시
                 # 세워만 둔다 (취소하면 검출이 깜빡일 때마다 관성이 새로 걸려 헛돈다).
                 self.state, self.locked = TrackState.IN_FRAME, False
@@ -579,6 +623,7 @@ class PTZController:
             if self.track_mode == "guard":
                 return self._guard_home(now_ms)
             if self.enabled and self.auto_track_enabled:
+                self._gone_s += dt_s
                 cmd = self._recover_yaw(now_ms, dt_s)
                 self._sent[0] = self.pan_deg
                 if self._recover_stage in ("returned", "centered"):
@@ -589,7 +634,13 @@ class PTZController:
         self._miss_frames = 0
         self._guard_lost_since_ms = None
         self._guard_at_home = False
-        self._ambiguous_s = 0.0
+        self._ambiguous_s = self._gone_s = 0.0
+        if self.person_score >= self.acquire_score:
+            self._strong_frames += 1
+            if self._strong_frames >= self.search_rearm_frames and self.auto_track_enabled:
+                self._search_armed = True
+        else:
+            self._strong_frames = 0
         self._reset_recovery()
 
         # 방위각·속도 추정 (alpha-beta 필터). 카메라가 돌아도 사람의 실제 방향은 안 흔들린다
@@ -645,6 +696,7 @@ class PTZController:
             "actual_pan_deg": round(self._hist[-1][1], 1) if self._hist else None,
             "read_errors": self.n_read_errors,
             "miss_frames": self._miss_frames,
+            "searching": self._recover_stage == "search",
             "guard_at_home": self._guard_at_home if self.track_mode == "guard" else None,
             "target_norm": [
                 round(self._smooth_x, 3) if self._smooth_x is not None else None,

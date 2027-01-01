@@ -65,3 +65,30 @@ if __name__=='__main__':
     rep('가려진 채 정지',run(lambda t:min(180+20*t,225),18,conf=lambda t:.8 if t<4 else .4),skip=5)
     assert max(abs(x-180) for x in r[2])>10,'고개가 안 움직여 시험이 무효'
     assert abs(r[2][-1]-180)<1,'놓친 뒤 고개가 복귀하지 않음'
+    # 둘러보기: 놓치고 10초 뒤 좌우를 한 번만 훑는다
+    at=lambda r,a,b:r[1][int(a*50):int(b*50)]
+    r=run(lambda t:180 if t<4 else None,60)
+    print('빈 방 둘러보기: 4~13초',round(min(at(r,4,13))),round(max(at(r,4,13))),' 13~32초',round(min(at(r,13,32))),round(max(at(r,13,32))),' 32초 뒤',round(min(at(r,32,60))),round(max(at(r,32,60))))
+    assert max(abs(x-180) for x in at(r,4,13))<2,'10초 전에 움직임'
+    assert min(at(r,13,32))<123 and max(at(r,13,32))>237,'좌우를 다 보지 않음'
+    assert max(abs(x-180) for x in at(r,33,60))<2,'한 번만 돌고 중앙에 서야 함'
+    r=run(lambda t:180 if t<4 else None if t<9 else 180,30)
+    assert max(abs(x-180) for x in r[1])<3,'5초 비웠다 돌아온 사람을 두고 돌면 안 됨'
+    for side in (105,255):
+        r=run(lambda t:180 if t<4 else None if t<8 else side,40)
+        print('옆에 선 사람 찾기',side,'끝 각도',round(r[1][-1],1)); assert abs(r[1][-1]-side)<7,'옆 사람을 못 찾음'
+    r=run(lambda t:None,40); assert max(abs(x-180) for x in r[1])<1,'본 적 없는 사람을 찾아 돌면 안 됨'
+    r=run(lambda t:180 if t<4 else None,80,chair=185)
+    print('의자만 남은 방: 10~20초 최대',round(max(abs(x-180) for x in at(r,10,20)),1),' 전체 이동',round(sum(abs(np.diff(at(r,10,80))))))
+    assert sum(abs(np.diff(at(r,10,80))))<260,'의자를 보고 여러 번 돎'
+    # 직접 조작과 추적 루프가 동시에 서보 선을 써도 한 번에 하나만
+    import threading,time as _t
+    busy=[0];bad=[0]
+    def use(*a,**k):
+        busy[0]+=1;bad[0]+=busy[0]>1;_t.sleep(.0005);busy[0]-=1;return 180.
+    old=M.bus;M.bus=types.SimpleNamespace(write_pos_ex=use,read_position_deg=use)
+    c=M.PTZController();c.enabled=True;c._ser=object()
+    th=threading.Thread(target=lambda:[c.manual_pan(1) for _ in range(300)]);th.start()
+    while th.is_alive(): c._pose_now(0)
+    M.bus=old;print('서보 선 동시 사용',bad[0]);assert bad[0]==0
+    print('통과')
