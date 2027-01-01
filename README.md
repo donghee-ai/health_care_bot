@@ -198,7 +198,7 @@ health_care_bot/
 │   ├── src/                    Vite + React design studies — archived, not served
 │   └── dist/                   build output of the above — gitignored, /app works without it
 ├── docker/                     Dockerfile · requirements.txt · run.sh
-├── provision/                  Wi-Fi setup, start-on-boot units (only the exercise app is installed)
+├── provision/                  Wi-Fi setup, start-on-boot units (both installed)
 ├── models/                     movenet_thunder_int8.tflite
 ├── scripts/                    benchmarks and tools (not runtime)
 ├── ptz/sketch/                 MCU sketch — unused (MCU track on hold)

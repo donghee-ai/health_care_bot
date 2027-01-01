@@ -92,7 +92,10 @@ elif rest[:2] == ["connection", "show"]:
             for p in w["profiles"]:
                 print(f"{p['uuid']}:{p['name']}")
         else:
-            print(find(w, *rest[2:4])["props"].get(fields, ""))
+            p = find(w, *rest[2:4])
+            for f in fields.split(","):
+                v = p["props"].get(f, "")
+                print(bytes.fromhex(v).decode("utf-8", "replace") if f == "802-11-wireless.ssid" else v)
 elif rest[:2] == ["connection", "add"]:
     props = pairs(rest[2:])
     with World() as w:

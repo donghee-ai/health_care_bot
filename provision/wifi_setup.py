@@ -4,6 +4,7 @@
 컨테이너 밖 호스트에서 돈다. 표준 라이브러리와 nmcli만 쓴다.
 
   run     저장된 와이파이를 기다리다가 연결되지 않으면 AP를 켠다(부팅용)
+          --ap-first를 붙이면 기다리지 않고 바로 AP를 켠다(보드에 설치한 방식)
   ap      지금 바로 AP를 켠다
   stop    AP를 끄고 원래 와이파이로 돌아간다
   qr      벽에 붙일 QR 인쇄물(HTML)을 만든다
@@ -187,6 +188,7 @@ class Job:
     kind: str                                         # wpa / sae / open
     password: str = dataclasses.field(repr=False)     # 로그에 찍히지 않게
     hidden: bool = False
+    uuid: str = ""            # 저장된 와이파이를 그대로 쓸 때의 프로필
 
 
 def parse_job(data) -> Job:
@@ -348,6 +350,31 @@ class Nm:
         return self.run("-g", "802-11-wireless.mode", "connection", "show",
                         "uuid", uuid).strip() == "ap"
 
+    def saved(self) -> dict:
+        """저장된 와이파이 {SSID 16진수: UUID}. 이름이 같으면 가장 최근에 쓴 것."""
+        best = {}
+        for line in self.run("-t", "-f", "UUID,NAME", "connection", "show").splitlines():
+            uuid, _, name = line.partition(":")
+            if name == AP_CON or name.startswith(TRY_PREFIX):
+                continue
+            out = self.run("-e", "no", "-g", "connection.timestamp,802-11-wireless.mode,802-11-wireless.ssid",
+                           "connection", "show", "uuid", uuid).split("\n")
+            stamp, mode, ssid = (out + ["", "", ""])[:3]
+            if not ssid or mode == "ap":
+                continue            # 와이파이가 아니거나 AP
+            key, when = ssid.encode("utf-8", "replace").hex().upper(), int(stamp) if stamp.isdigit() else 0
+            if key not in best or best[key][0] <= when:
+                best[key] = (when, uuid)
+        return {k: v[1] for k, v in best.items()}
+
+    def up_saved(self, uuid: str) -> None:
+        """저장된 프로필로 연결한다. 실패해도 그 프로필은 고치거나 지우지 않는다."""
+        try:
+            self.run("-w", str(JOIN_TIMEOUT), "connection", "up", "uuid", uuid, timeout=JOIN_TIMEOUT + 10)
+        except NmError as e:
+            e.stage = self.failed_stage()
+            raise
+
     def start_ap(self, ap: dict) -> None:
         self.delete_own()
         sec = "802-11-wireless-security."
@@ -406,7 +433,8 @@ def join_error(e: NmError) -> str:
     if e.stage == "auth":
         return "인증 단계에서 멈췄습니다. 비밀번호를 확인하고 다시 입력해 주세요."
     if e.code == 3 or "timeout" in t or "timed out" in t or "too long" in t:
-        return "시간 안에 연결되지 않았고 원인은 확인하지 못했습니다. 신호 세기와 비밀번호를 확인해 주세요."
+        return ("시간 안에 연결되지 않았습니다. 비밀번호가 틀렸을 때도 이렇게 나옵니다. 비밀번호를 다시 입력하고, "
+                "그래도 안 되면 신호가 약하지 않은지 확인해 주세요.")
     return "연결하지 못했습니다. 비밀번호와 와이파이 상태를 확인해 주세요."
 
 
@@ -431,14 +459,17 @@ class Portal:
         self.networks, self.scanning, self.last_scan = [], False, float("-inf")
         self.phase, self.error, self.target = "ready", "", ""
         self.job = None
+        self.saved, self.ip, self.uuid, self.move = {}, "", "", False
 
     def scan(self) -> None:
         try:
             nets = self.nm.scan()
             own = self.ap["ssid"].encode("utf-8").hex().upper()
-            nets = [n for n in nets if n["hex"] != own]
+            saved = self.nm.saved()
+            nets = [{**n, "saved": n["hex"] in saved} for n in nets if n["hex"] != own]
+            nets.sort(key=lambda n: not n["saved"])     # 저장된 것을 위로, 그 안에서는 신호 순
             with self.lock:
-                self.networks = nets or self.networks
+                self.networks, self.saved = nets or self.networks, saved
         except (NmError, Stopped) as e:
             log.warning("와이파이 목록을 새로 받지 못했습니다: %s", e)
         finally:
@@ -455,7 +486,7 @@ class Portal:
 
     def reserve(self, job: Job) -> bool:
         with self.lock:
-            if self.phase != "ready":
+            if self.phase not in ("ready", "done"):
                 return False
             self.phase, self.error, self.target = "joining", "", ssid_text(job.ssid)
             return True
@@ -464,9 +495,22 @@ class Portal:
         with self.lock:
             self.job, self.phase, self.error = None, "ready", reason
 
+    def done(self, uuid: str, ip: str) -> None:
+        """접속을 확인했다. AP로 돌아가 주소를 알려 주고, 폰에서 옮기기를 누르면 옮겨 간다."""
+        with self.lock:
+            self.job, self.phase, self.uuid, self.ip = None, "done", uuid, ip
+
+    def reserve_move(self) -> bool:
+        with self.lock:
+            if self.phase != "done":
+                return False
+            self.phase = "moving"
+            return True
+
     def view(self) -> dict:
         with self.lock:
             return {"phase": self.phase, "error": self.error, "target": self.target,
+                    "ip": self.ip if self.phase in ("done", "moving") else "",
                     "networks": self.networks, "scanning": self.scanning,
                     "app": app_running()}
 
@@ -515,9 +559,7 @@ class Handler(BaseHTTPRequestHandler):
             page = pathlib.Path(__file__).with_name("setup_page.html").read_text(encoding="utf-8")
             for key, value in {"NONCE": nonce, "TOKEN": self.portal.token,
                                "AP_SSID": self.portal.ap["ssid"],
-                               "HOST": self.portal.host,
-                               "APP_AP": f"http://{AP_IP}:{APP_PORT}/app",
-                               "APP_LOCAL": f"http://{self.portal.host}.local:{APP_PORT}/app"}.items():
+                               "APP_AP": f"http://{AP_IP}:{APP_PORT}/app"}.items():
                 page = page.replace(f"__{key}__", html.escape(value, quote=True))
             self.reply(200, page, nonce)
         elif self.path == "/api/state":
@@ -542,10 +584,25 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/scan":
             self.portal.request_scan()
             return self.reply(202, {"ok": True})
+        if self.path == "/api/move":
+            if not self.portal.reserve_move():
+                return self.reply(409, {"error": "먼저 와이파이를 골라 연결해 주세요."})
+            try:
+                self.reply(202, {"ok": True})
+            finally:
+                self.portal.move = True
+            return
         if self.path != "/api/apply":
             return self.reply(404, {"error": "없는 주소입니다."})
         try:
-            job = parse_job(json.loads(body.decode("utf-8")))
+            data = json.loads(body.decode("utf-8"))
+            if isinstance(data, dict) and data.get("saved") is True:
+                key = str(data.get("ssid_hex", "")).upper()
+                if key not in self.portal.saved:
+                    raise ValueError("저장된 와이파이가 아닙니다. 비밀번호를 입력해 주세요.")
+                job = Job(bytes.fromhex(key), "saved", "", uuid=self.portal.saved[key])
+            else:
+                job = parse_job(data)
             if job.ssid == self.portal.ap["ssid"].encode("utf-8"):
                 raise ValueError("로봇이 띄운 와이파이입니다. 다른 와이파이를 골라 주세요.")
         except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
@@ -616,7 +673,7 @@ def finish_stop(nm: Nm) -> int:
     return 0 if ok else 1
 
 
-def record_success(nm: Nm, target: str, host: str) -> None:
+def record_success(nm: Nm, target: str, host: str) -> str:
     ip = ""
     try:
         ip = nm.run("-g", "IP4.ADDRESS", "device", "show", IFNAME).split("/")[0].strip()
@@ -627,10 +684,14 @@ def record_success(nm: Nm, target: str, host: str) -> None:
         log.warning("접속 정보를 기록하지 못했습니다: %s", e)
     log.info("연결 성공: %r, http://%s:%d/app (안 되면 http://%s.local:%d/app)",
              target, ip or "?", APP_PORT, host, APP_PORT)
+    return ip
 
 
 def serve(nm: Nm, ap: dict) -> int:
-    """AP를 유지하면서 설정 요청을 처리한다. 성공하거나 stop을 받을 때만 끝난다."""
+    """AP를 유지하면서 설정 요청을 처리한다. 다른 와이파이로 옮기거나 stop을 받을 때만 끝난다.
+
+    새 와이파이는 먼저 붙어 보고 AP로 돌아와 결과와 주소를 알려 준다. AP를 내린 채로는 폰에
+    새 주소를 알려 줄 방법이 없기 때문이다."""
     portal = Portal(nm, ap)
     handler = type("BoundHandler", (Handler,), {"portal": portal})
     server, next_check = None, 0.0
@@ -649,16 +710,34 @@ def serve(nm: Nm, ap: dict) -> int:
                     log.info("연결 시도: %r (%s)", portal.target, job.kind)
                     try:
                         nm.delete_own()
-                        nm.join(job)
+                        if job.uuid:
+                            nm.up_saved(job.uuid)
+                        else:
+                            nm.join(job)
+                        uuid = nm.device()[2]
+                        ip = record_success(nm, portal.target, portal.host)
                     except NmError as e:
                         log.warning("연결 실패: %s (멈춘 단계: %s)", e, e.stage or "모름")
                         reason = join_error(e)
-                    if not reason:
+                    if reason:
+                        portal.failed(reason)
+                    else:
+                        portal.done(uuid, ip)
+                    next_check = 0.0
+                if portal.move:
+                    portal.move = False
+                    time.sleep(REPLY_GRACE)
+                    try:
+                        nm.delete_own()
+                        nm.up_saved(portal.uuid)
+                    except NmError as e:
+                        log.warning("옮기지 못했습니다: %s (멈춘 단계: %s)", e, e.stage or "모름")
+                        portal.failed(join_error(e))
+                        next_check = 0.0
+                    else:
                         clear_state()
                         record_success(nm, portal.target, portal.host)
                         return 0
-                    portal.failed(reason)
-                    next_check = 0.0
                 if time.monotonic() >= next_check:
                     if not nm.ap_active():
                         nm.start_ap(ap)
@@ -676,7 +755,7 @@ def serve(nm: Nm, ap: dict) -> int:
                 return 0
             except (NmError, OSError) as e:
                 log.error("오류가 나서 다시 시도합니다: %s", e)
-                if portal.phase == "joining":
+                if portal.phase in ("joining", "moving"):
                     portal.failed("로봇에서 오류가 났습니다. 다시 시도해 주세요.")
                 next_check = 0.0
                 time.sleep(RETRY_DELAY)
@@ -687,7 +766,7 @@ def serve(nm: Nm, ap: dict) -> int:
             server.server_close()
 
 
-def start(manual: bool, wait: float) -> int:
+def start(manual: bool, wait: float, ap_first: bool = False) -> int:
     lock = take_lock()
     if lock is None:
         print("이미 실행 중입니다. status로 확인하거나 stop으로 끝내 주세요.", file=sys.stderr)
@@ -709,7 +788,9 @@ def start(manual: bool, wait: float) -> int:
                 log.error("nmcli 권한이 없어 시작하지 않습니다: %s", ", ".join(missing))
                 return 1
         if state is None:
-            if not manual:
+            if ap_first:
+                log.info("기다리지 않고 바로 AP를 켭니다.")
+            elif not manual:
                 log.info("저장된 와이파이를 %d초 기다립니다.", wait)
                 if wait_saved(nm, wait):
                     log.info("저장된 와이파이에 연결되어 있습니다. 설정을 켜지 않습니다.")
@@ -788,6 +869,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run", help="저장된 와이파이에 연결되지 않으면 AP를 켠다(부팅용)")
     p.add_argument("--wait", type=float, default=45, help="저장된 와이파이를 기다릴 시간(초)")
+    p.add_argument("--ap-first", action="store_true", help="기다리지 않고 바로 AP를 켠다")
     sub.add_parser("ap", help="지금 바로 AP를 켠다")
     sub.add_parser("stop", help="AP를 끄고 원래 와이파이로 돌아간다")
     p = sub.add_parser("qr", help="QR 인쇄물을 만든다")
@@ -799,7 +881,8 @@ def main(argv=None) -> int:
     logging.raiseExceptions = False     # 터미널이 끊긴 뒤에도 로그 때문에 멈추지 않게
     try:
         if args.cmd in ("run", "ap"):
-            return start(args.cmd == "ap", getattr(args, "wait", 0))
+            return start(args.cmd == "ap", getattr(args, "wait", 0),
+                         getattr(args, "ap_first", False))
         if args.cmd == "qr":
             return print_qr(args.out)
         return stop() if args.cmd == "stop" else status()

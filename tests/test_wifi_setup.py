@@ -134,6 +134,12 @@ class Base(unittest.TestCase):
         self.until(self.ap_up)
         return p
 
+    def move(self, p):
+        """결과 화면이 나올 때까지 기다렸다가 옮기기를 누른다."""
+        self.until(lambda: self.ap_up() and self.state()["phase"] == "done")
+        self.assertEqual(self.post("/api/move", {})[0], 202)
+        self.assertEqual(p.wait(15), 0)
+
     def assert_home_untouched(self):
         self.assertIn(HOME, self.world()["profiles"])
 
@@ -142,10 +148,49 @@ class Base(unittest.TestCase):
 
 
 class Flow(Base):
+    def test_result_is_shown_before_moving(self):
+        p = self.start_ap()
+        self.assertEqual(self.post("/api/move", {})[0], 409)        # 고르기 전에는 못 옮긴다
+        self.apply("NEW", SECRET)
+        self.until(lambda: self.ap_up() and self.state()["phase"] == "done")
+        self.assertEqual(self.state()["ip"], "192.168.7.23")
+        self.assertIsNone(p.poll())
+        self.assertEqual(self.post("/api/move", {})[0], 202)
+        self.assertEqual(p.wait(15), 0)
+        self.assertTrue(self.active().startswith("hb-wifi-"))
+
+    def test_saved_network_needs_no_password(self):
+        p = self.start_ap()
+        first = self.state()["networks"][0]
+        self.assertEqual((first["ssid"], first["saved"]), ("HOME", True))       # 저장된 것이 맨 위
+        self.assertEqual(self.post("/api/apply", {"ssid_hex": b"NEW".hex(), "saved": True})[0], 400)
+        self.assertEqual(self.post("/api/apply", {"ssid_hex": first["hex"], "saved": True})[0], 202)
+        self.move(p)
+        self.assertEqual(self.active(), HOME["name"])
+        self.assertEqual(self.names(), [HOME["name"]])
+        self.assert_home_untouched()
+
+    def test_saved_password_changed(self):
+        self.world(networks=[net("HOME", "changed-password")])
+        self.start_ap()
+        self.post("/api/apply", {"ssid_hex": b"HOME".hex(), "saved": True})
+        self.until(lambda: self.ap_up() and self.state()["error"])
+        self.assertIn("비밀번호가 맞지 않습니다", self.state()["error"])
+        self.assert_home_untouched()
+
+    def test_network_lost_before_moving(self):
+        self.start_ap()
+        self.apply("NEW", SECRET)
+        self.until(lambda: self.ap_up() and self.state()["phase"] == "done")
+        self.world(networks=[])
+        self.post("/api/move", {})
+        self.until(lambda: self.ap_up() and self.state()["error"])
+        self.assertEqual(self.active(), "hb-setup")
+
     def test_success_saves_new_profile(self):
         p = self.start_ap()
         self.assertEqual(self.apply("NEW", SECRET)[0], 202)
-        self.assertEqual(p.wait(15), 0)
+        self.move(p)
         self.assertTrue(self.active().startswith("hb-wifi-"))
         new = self.world()["profiles"][-1]
         self.assertTrue(new["disk"])
@@ -164,7 +209,7 @@ class Flow(Base):
         self.assertEqual(sorted(self.names()), sorted(["hb-setup", HOME["name"]]))
         self.assert_home_untouched()
         self.assertEqual(self.apply("NEW", SECRET)[0], 202)     # 바로 다시 시도할 수 있다
-        self.assertEqual(p.wait(15), 0)
+        self.move(p)
 
     def test_timeout_returns_to_ap(self):
         self.world(networks=[net("SLOW", "password1", mode="timeout")])
@@ -210,7 +255,7 @@ class Flow(Base):
         self.until(lambda: self.ap_up() and self.state()["error"])
         self.assert_home_untouched()
         self.apply("HOME", "newpassword")
-        self.assertEqual(p.wait(15), 0)
+        self.move(p)
         self.assert_home_untouched()
         self.assertTrue(self.active().startswith("hb-wifi-"))
 
@@ -222,7 +267,7 @@ class Flow(Base):
                 shown = self.state()["networks"][0]
                 self.assertEqual(shown["ssid"], ssid)
                 self.post("/api/apply", {"ssid_hex": shown["hex"], "password": "password1", "security": "wpa"})
-                self.assertEqual(p.wait(15), 0)
+                self.move(p)
                 self.assertTrue(self.active().startswith("hb-wifi-"))
 
     def test_cp949_ssid(self):
@@ -232,13 +277,13 @@ class Flow(Base):
         shown = self.state()["networks"][0]
         self.assertEqual(shown["ssid"], "우리집")
         self.post("/api/apply", {"ssid_hex": shown["hex"], "password": "password1", "security": "wpa"})
-        self.assertEqual(p.wait(15), 0)
+        self.move(p)
 
     def test_open_network(self):
         self.world(networks=[net("FREE", security="")])
         p = self.start_ap()
         self.apply("FREE", security="open")
-        self.assertEqual(p.wait(15), 0)
+        self.move(p)
         self.assertNotIn("802-11-wireless-security.key-mgmt", self.world()["profiles"][-1]["props"])
 
     def test_no_password_leaks(self):
@@ -248,7 +293,7 @@ class Flow(Base):
         self.until(lambda: self.ap_up() and self.state()["error"])
         self.http("/?pw=" + "querypassword")
         self.apply("NEW", SECRET)
-        p.wait(15)
+        self.move(p)
         text = self.output() + (self.dir / "argv.log").read_text()
         text += "".join(f.read_text() for f in self.cfg.glob("*") if f.name != "wifi_ap.json")
         for secret in (SECRET, json.dumps(SECRET)[1:-1], "wrongpassword", "querypassword", ap_password):
@@ -323,6 +368,11 @@ class KeepAp(Base):
         self.assertEqual(self.launch("run", "--wait", "5").wait(15), 0)
         self.assertEqual(self.active(), HOME["name"])
 
+    def test_ap_first_ignores_saved_wifi(self):
+        self.launch("run", "--ap-first")            # 저장된 와이파이에 붙어 있어도 AP를 켠다
+        self.until(self.ap_up)
+        self.assert_home_untouched()
+
     def test_run_raises_ap_after_wait_and_ignores_old_boot(self):
         self.start_ap().kill()
         (self.dir / "boot").write_text("boot-2")        # 재부팅: 메모리 프로필이 사라진다
@@ -382,12 +432,8 @@ class Web(Base):
         self.start_ap()
         code, page, headers = self.http("/")
         self.assertEqual(code, 200)
-        self.assertIn("이대로 사용하기", page)
+        self.assertIn("바로 운동하기", page)
         self.assertIn('href="http://127.0.0.1:8080/app"', page)
-        self.assertIn(".local:8080/app", page)
-        self.assertEqual(page.count("http://IP주소:8080/app"), 2)       # IP로 여는 방법이 .local보다 먼저다
-        for part in page.split("<ol>")[1:]:
-            self.assertLess(part.index("http://IP주소"), part.index(".local:8080/app"))
         self.assertNotRegex(page, r"__[A-Z_]+__")
         self.assertNotRegex(page, r"(src|href)=\"https?://(?!127\.0\.0\.1:8080|[\w-]+\.local:8080)")
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])

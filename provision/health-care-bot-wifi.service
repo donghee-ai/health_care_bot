@@ -1,4 +1,4 @@
-# 부팅할 때 저장된 와이파이에 연결되지 않으면 설정용 AP를 켠다.
+# 전원을 켜면 항상 로봇 AP를 켠다(동희 결정, 2027-01-01). 와이파이는 설정 화면에서 옮긴다.
 # 설치에는 sudo와 동희 승인이 필요하다. 절차: docs/10_wifi_setup.md 6절
 [Unit]
 Description=Health Care Bot Wi-Fi setup
@@ -8,7 +8,7 @@ After=NetworkManager.service
 [Service]
 Type=simple
 User=arduino
-ExecStart=/usr/bin/python3 -u /home/arduino/health_care_bot/provision/wifi_setup.py run --wait 45
+ExecStart=/usr/bin/python3 -u /home/arduino/health_care_bot/provision/wifi_setup.py run --ap-first
 # 오류로 죽으면 다시 실행하고, 다시 실행된 프로그램이 AP를 이어서 켠다.
 # systemctl stop은 AP를 끄지 않는다. AP를 끄는 명령은 wifi_setup.py stop이다.
 Restart=on-failure

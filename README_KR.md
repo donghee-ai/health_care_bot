@@ -198,7 +198,7 @@ health_care_bot/
 │   ├── Dockerfile              Ubuntu 22.04 + python3.10 + ai-edge-litert + pyserial
 │   ├── requirements.txt
 │   └── run.sh                  빌드 + 실행 (카메라/시리얼 노드 자동 탐색, tty 유무 감지, PITCH_SIGN/YAW_SIGN 지원)
-├── provision/                  와이파이 설정, 부팅 자동 시작 유닛 (운동 앱만 설치함)
+├── provision/                  와이파이 설정, 부팅 자동 시작 유닛 (둘 다 설치함)
 ├── models/movenet_thunder_int8.tflite
 ├── scripts/                    벤치·도구 (런타임 아님)
 │   ├── calibrate_st3215.py     중앙 재캘리브레이션 / 긴급정지

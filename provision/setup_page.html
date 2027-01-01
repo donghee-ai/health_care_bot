@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>로봇 와이파이 설정</title>
+<title>로봇 시작하기</title>
 <style nonce="__NONCE__">
 /* 색과 모양은 web/app/index.html과 맞춘다. 인터넷이 없으므로 외부 파일을 쓰지 않는다. */
 :root{
@@ -41,8 +41,8 @@ h1:focus{outline:none}
 .btn.go{background:var(--move);color:#00210a}
 .btn:active{transform:scale(.98)}
 .btn:disabled{opacity:.45;cursor:default}
-.direct{margin-top:26px}
-.direct h2{font-size:17px;letter-spacing:-.02em}
+.big{min-height:72px;font-size:19px}
+.url{display:block;padding:18px 16px;font-size:20px;text-align:center}
 label{display:block;font-size:14px;font-weight:600;color:var(--ink-2);margin:0 0 7px}
 .field{margin-top:18px}
 input[type=text],input[type=password],select{width:100%;height:52px;padding:0 14px;border-radius:14px;border:1px solid var(--hair);background:#17181b;color:var(--ink);font-family:inherit;font-size:17px}
@@ -60,21 +60,24 @@ ol li+li{margin-top:10px}
 <main class="wrap">
   <div class="topbar"><span class="bot" aria-hidden="true"></span>Health Care Bot</div>
 
-  <section id="pick">
+  <section id="home">
+    <h1 tabindex="-1">무엇을 할까요?</h1>
+    <p class="sub">인터넷 없이 바로 쓸 수 있습니다. 쓰는 동안 폰의 모바일 데이터는 꺼 두세요.</p>
+    <p class="alert" id="appOff" hidden>운동 앱이 아직 켜지지 않았습니다. 로봇이 켜진 직후라면 잠시 기다려 주세요.</p>
+    <a class="btn go big" id="direct" href="__APP_AP__">바로 운동하기</a>
+    <button class="btn big" id="toPick" type="button">다른 와이파이에 연결하기</button>
+  </section>
+
+  <section id="pick" hidden>
     <h1 tabindex="-1">로봇이 쓸 와이파이를 골라 주세요</h1>
-    <p class="sub">한 번 연결하면 다음부터는 전원만 켜도 자동으로 연결됩니다.</p>
+    <p class="sub">로봇을 껐다 켜면 다시 로봇 와이파이로 시작합니다. 한 번 연결한 곳은 비밀번호 없이 고를 수 있습니다.</p>
     <div class="alert" id="failBox" role="alert" hidden><b id="failTitle"></b><span id="failText"></span></div>
     <div class="card" id="list"></div>
     <div class="row">
       <button class="btn" id="rescan" type="button">다시 찾기</button>
       <button class="btn" id="manual" type="button">이름 직접 입력</button>
     </div>
-    <div class="direct">
-      <h2>와이파이 없이 쓰기</h2>
-      <p class="sub">로봇 와이파이에 연결한 채로 바로 운동 화면을 엽니다. 그동안 폰에서 인터넷이 안 될 수 있습니다.</p>
-      <p class="alert" id="appOff" hidden>운동 앱이 아직 켜지지 않았습니다. 로봇이 켜진 직후라면 잠시 기다려 주세요.</p>
-      <a class="btn" id="direct" href="__APP_AP__">이대로 사용하기</a>
-    </div>
+    <button class="btn" id="toHome" type="button">처음으로</button>
   </section>
 
   <section id="pass" hidden>
@@ -97,28 +100,45 @@ ol li+li{margin-top:10px}
 
   <section id="confirm" hidden>
     <h1 tabindex="-1"><span id="okName"></span>에 연결할까요?</h1>
-    <p class="sub">승인하면 이 화면의 연결이 끊깁니다. 아래 순서를 먼저 읽거나 화면을 캡처해 주세요.</p>
+    <p class="sub">로봇이 먼저 연결해 보고 돌아와 결과를 알려 줍니다. 1~2분쯤 걸립니다.</p>
     <div class="card"><ol>
-      <li>로봇 와이파이(__AP_SSID__)가 꺼지고 로봇이 새 와이파이로 옮겨 갑니다.</li>
-      <li>폰도 <b class="target"></b> 와이파이로 바꿔 주세요.</li>
-      <li>공유기 관리 화면의 접속 기기 목록에서 <b>__HOST__</b>의 IP 주소를 찾아 <b>http://IP주소:8080/app</b>을 열어 주세요. 새 IP는 연결된 뒤에 정해져서 지금은 알려 드릴 수 없습니다.</li>
-      <li>IP를 볼 수 없으면 <a class="addr" href="__APP_LOCAL__">__APP_LOCAL__</a>을 열어 보세요. 열리지 않는 폰도 있습니다.</li>
-      <li>연결에 실패하면 1~2분 안에 __AP_SSID__ 와이파이가 다시 켜집니다. 다시 연결해 이 화면을 열면 이유가 나옵니다.</li>
+      <li>그동안 로봇 와이파이(__AP_SSID__)가 잠깐 꺼집니다.</li>
+      <li>다시 켜지면 폰을 __AP_SSID__에 연결해 주세요. 저절로 연결되는 폰도 있습니다.</li>
+      <li>이 화면을 닫지 않으면 결과가 여기에 나옵니다.</li>
     </ol></div>
     <p class="alert" id="sendErr" role="alert" hidden></p>
-    <button class="btn go" id="approve" type="button">연결 승인</button>
+    <button class="btn go" id="approve" type="button">연결하기</button>
+    <button class="btn" id="newPw" type="button">비밀번호 새로 입력</button>
     <button class="btn" type="button" data-back>와이파이 다시 고르기</button>
   </section>
 
   <section id="wait" hidden>
-    <h1 tabindex="-1">로봇이 와이파이를 바꾸고 있습니다</h1>
-    <p class="sub">성공하면 이 화면에는 결과가 나오지 않습니다. 폰이 로봇 와이파이에서 떨어지기 때문입니다.</p>
+    <h1 tabindex="-1"><span class="target"></span>에 연결해 보고 있습니다</h1>
+    <p class="sub">이 화면을 닫지 말고 기다려 주세요. 1~2분쯤 걸립니다.</p>
     <div class="card"><ol>
-      <li>폰을 <b class="target"></b> 와이파이로 바꿔 주세요.</li>
-      <li>공유기 관리 화면의 접속 기기 목록에서 <b>__HOST__</b>의 IP 주소를 찾아 <b>http://IP주소:8080/app</b>을 열어 주세요.</li>
-      <li>IP를 볼 수 없으면 <a class="addr" href="__APP_LOCAL__">__APP_LOCAL__</a>을 열어 보세요. 열리지 않는 폰도 있습니다.</li>
-      <li>2분 뒤에 __AP_SSID__ 와이파이가 다시 보이면 연결에 실패한 것입니다. 다시 연결하면 이유가 나옵니다.</li>
+      <li>로봇 와이파이(__AP_SSID__)가 꺼졌다가 다시 켜집니다.</li>
+      <li>1분이 지나도 그대로면 폰의 와이파이 설정에서 __AP_SSID__를 다시 눌러 주세요.</li>
     </ol></div>
+  </section>
+
+  <section id="done" hidden>
+    <h1 tabindex="-1">연결되는 것을 확인했습니다</h1>
+    <p class="sub">옮긴 뒤에는 아래 주소로 엽니다. 화면을 캡처해 두면 편합니다.</p>
+    <div class="card"><b class="addr url newUrl"></b></div>
+    <p class="alert" id="moveErr" role="alert" hidden></p>
+    <button class="btn go" id="move" type="button"><span class="target"></span>&nbsp;와이파이로 옮기기</button>
+    <a class="btn" href="__APP_AP__">옮기지 않고 바로 운동하기</a>
+  </section>
+
+  <section id="moved" hidden>
+    <h1 tabindex="-1">로봇이 옮겨 갔습니다</h1>
+    <div class="card"><ol>
+      <li>폰도 <b class="target"></b> 와이파이로 바꿔 주세요.</li>
+      <li>20초쯤 뒤 아래 버튼을 눌러 주세요.</li>
+    </ol></div>
+    <a class="btn go big newUrl" id="openNew" href="#">운동 화면 열기</a>
+    <p class="sub">주소: <b class="addr newUrl"></b></p>
+    <p class="sub">열리지 않으면 기기끼리 연결을 막는 와이파이일 수 있습니다. 로봇을 껐다 켜면 로봇 와이파이로 다시 시작합니다.</p>
   </section>
 </main>
 
@@ -127,11 +147,11 @@ ol li+li{margin-top:10px}
   "use strict";
   const $ = id => document.getElementById(id);
   const token = document.body.dataset.token;
-  let picked = null, step = "pick", shown = "";
+  let picked = null, useSaved = false, step = "home", shown = "", lastError = "";
 
   function go(name){
     step = name;
-    for(const id of ["pick","pass","confirm","wait"]) $(id).hidden = id !== name;
+    for(const id of ["home","pick","pass","confirm","wait","done","moved"]) $(id).hidden = id !== name;
     scrollTo(0,0);
     $(name).querySelector("h1").focus({preventScroll:true});
   }
@@ -160,12 +180,12 @@ ol li+li{margin-top:10px}
       const b = document.createElement("button"); b.type = "button"; b.className = "net";
       const name = document.createElement("span"); name.className = "name"; name.textContent = n.ssid;
       const note = document.createElement("small");
-      note.textContent = {open:"비밀번호 없음", unsupported:"지원 안 함"}[n.security] || "";
+      note.textContent = n.saved ? "저장됨" : {open:"비밀번호 없음", unsupported:"지원 안 함"}[n.security] || "";
       const bars = document.createElement("span"); bars.className = "bars"; bars.setAttribute("aria-label", `신호 ${n.signal}%`); bars.setAttribute("role","img");
       for(let i=0;i<4;i++){ const e = document.createElement("i"); if(n.signal > [0,30,55,75][i]) e.className = "on"; bars.append(e); }
       b.append(name, note, bars);
-      b.disabled = n.security === "unsupported";
-      b.onclick = () => choose(n);
+      b.disabled = n.security === "unsupported" && !n.saved;
+      b.onclick = () => n.saved ? confirmJoin(n) : choose(n);
       box.append(b);
     }
   }
@@ -175,14 +195,27 @@ ol li+li{margin-top:10px}
     const open = security() === "open";
     $("pwBox").hidden = open; $("openWarn").hidden = !open; say("formErr","");
   }
+  function setTarget(name){ document.querySelectorAll(".target").forEach(el => { el.textContent = name; }); }
+  function setUrl(ip){
+    const url = ip ? `http://${ip}:8080/app` : "";
+    document.querySelectorAll("b.newUrl").forEach(el => { el.textContent = url || "주소를 확인하지 못했습니다"; });
+    if(url) $("openNew").href = url;
+  }
+  function confirmJoin(n){      // 저장된 와이파이는 비밀번호를 묻지 않는다
+    picked = n; useSaved = true; say("sendErr","");
+    $("okName").textContent = n.ssid; $("newPw").hidden = n.security === "unsupported"; setTarget(n.ssid); go("confirm");
+  }
   function choose(n){
-    picked = n;
+    picked = n; useSaved = false;
     $("pw").value = ""; $("show").checked = false; $("pw").type = "password";
     $("manualBox").hidden = !!n;
     $("passTitle").textContent = !n ? "와이파이 정보를 입력해 주세요" : n.security === "open" ? n.ssid : `${n.ssid} 비밀번호를 입력해 주세요`;
     drawForm(); go("pass");
   }
 
+  $("toPick").onclick = () => go("pick");
+  $("toHome").onclick = () => go("home");
+  $("newPw").onclick = () => choose(picked);
   $("manual").onclick = () => choose(null);
   $("sec").onchange = drawForm;
   $("show").onchange = e => { $("pw").type = e.target.checked ? "text" : "password"; };
@@ -199,20 +232,27 @@ ol li+li{margin-top:10px}
     if(security() !== "open" && !(pw.length >= 8 && pw.length <= 64)) return say("formErr","비밀번호는 8자 이상이어야 합니다.");
     say("formErr",""); say("sendErr","");
     $("okName").textContent = name;
-    document.querySelectorAll(".target").forEach(el => { el.textContent = name; });
-    go("confirm");
+    $("newPw").hidden = true; setTarget(name); go("confirm");
   };
 
   $("approve").onclick = async () => {
     $("approve").disabled = true; say("sendErr","");
-    const body = {security:security(), password:security()==="open" ? "" : $("pw").value, hidden:!picked};
-    if(picked) body.ssid_hex = picked.hex; else body.ssid = $("ssid").value;
+    const body = useSaved ? {ssid_hex:picked.hex, saved:true} : {security:security(), password:security()==="open" ? "" : $("pw").value, hidden:!picked};
+    if(useSaved){} else if(picked) body.ssid_hex = picked.hex; else body.ssid = $("ssid").value;
     try{ await post("/api/apply", body); $("pw").value = ""; go("wait"); }
     catch(e){ say("sendErr", e instanceof TypeError ? "로봇에 연결할 수 없습니다. 폰이 로봇 와이파이에 붙어 있는지 확인해 주세요." : e.message); }
     $("approve").disabled = false;
   };
 
-  let timer = 0;
+  $("move").onclick = async () => {
+    $("move").disabled = true; say("moveErr","");
+    try{ await post("/api/move"); go("moved"); }
+    catch(e){ say("moveErr", e instanceof TypeError ? "로봇에 연결할 수 없습니다. 폰이 로봇 와이파이에 붙어 있는지 확인해 주세요." : e.message); }
+    $("move").disabled = false;
+  };
+
+  let timer = 0, seenDone = false;
+  function setTargetIfIdle(s){ if(s.phase !== "ready" && !["pass","confirm"].includes(step)) setTarget(s.target); }
   async function poll(){
     clearTimeout(timer);
     try{
@@ -223,8 +263,13 @@ ol li+li{margin-top:10px}
         $("appOff").hidden = s.app;
         $("failBox").hidden = !s.error;
         if(s.error){ $("failTitle").textContent = `${s.target}에 연결하지 못했습니다`; $("failText").textContent = s.error; }
-        if(step === "wait" && s.phase === "ready" && s.error) go("pick");
-        if(step === "pick" && s.phase === "joining"){ document.querySelectorAll(".target").forEach(el => { el.textContent = s.target; }); go("wait"); }
+        if(s.target) setTargetIfIdle(s);
+        if(s.phase === "done" && s.ip !== undefined) setUrl(s.ip);
+        // 새로 연 화면에서도 지금 단계를 이어서 보여 준다
+        if(s.phase === "joining" && (step === "home" || step === "pick")) go("wait");
+        if(s.phase === "done" && (step === "wait" || (step === "home" && !seenDone))){ seenDone = true; go("done"); }
+        if(s.phase === "ready" && s.error && s.error !== lastError && ["wait","moved","home"].includes(step)) go("pick");
+        if(s.phase === "ready") lastError = s.error; else lastError = "";
       }
     }catch(e){}
     timer = setTimeout(poll, 2000);
