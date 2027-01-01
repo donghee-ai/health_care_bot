@@ -44,9 +44,9 @@ Arduino UNO Q (Qualcomm Dragonwing QRB2210, Quad-core Cortex-A53 + STM32U585) �
 
 | # | 기능 | 구현 | 상태 |
 |---|---|---|---|
-| 1 | **스쿼트** 카운팅 | 엉덩이 높이를 무릎 각도로 환산, 최근 선 자세에 맞춰 임계 자동 보정 | 기록 1건 재생으로 확인, 실제 동작 정확도는 미측정 |
-| 2 | **숄더프레스**(팔 위로) 카운팅 | 어깨 올림 각도 elbow-shoulder-hip, 60°↔140° | 동작. 한 사람 1회 기록에서 10회로 셈, 여러 사람 정확도는 미측정 |
-| 3 | **사이드 레터럴 레이즈** 카운팅 | 같은 어깨 올림 각도, 35°↔80° | 동작. 같은 기록에서 10회로 셈 |
+| 1 | **스쿼트** 카운팅 | 엉덩이 높이를 무릎 각도로 환산, 최근 선 자세에 맞춰 임계 자동 보정 | 2027-01-01 실제 동작 7회를 모두 셈(한 사람). 여러 사람 정확도는 미측정 |
+| 2 | **숄더프레스**(팔 위로) 카운팅 | 어깨 올림 각도 elbow-shoulder-hip, 60°↔140° | 동작. 2027-01-01 시험에서 일부를 놓침. 여러 사람 정확도는 미측정 |
+| 3 | **사이드 레터럴 레이즈** 카운팅 | 같은 어깨 올림 각도, 35°↔80° | 동작. 같은 시험에서 일부를 놓침 |
 | 4 | **PTZ 자동 추적** | ST3215 버스 서보 2축, 사람의 방위각·속도를 추정해 연속 추적 + 손실 시 관성 복구 | 실기 동작. 시뮬레이션에서 45°/s 이상은 놓침 |
 | 5 | **웹앱**(`:8080/app`) | 라이브 MJPEG + 카운터 + PTZ 조작 + 텔레메트리 | 실기 동작 |
 | 6 | **경비 모드** | 운동과 분리된 4번째 모드. 전환 즉시 홈 정렬 → 5초 무장 → 사람 감지 시 추적+자동촬영(`captures/`) → 10초 미검출 시 홈 복귀. 웹에서 수동 촬영/사진 갤러리도 가능 | 실기 검증됨 |
@@ -173,9 +173,6 @@ py -3.14 scripts/ptz_camera_track.py --port COM9 --camera 0 --drive
 health_care_bot/
 ├── README.md / README_KR.md    진입점 (영문 / 한국어 — 본 문서)
 ├── THIRD_PARTY.md              제3자 저작물 표기 (서체·모델·프로토콜)
-├── APP_GUIDE.md                React 시절 실행 가이드 (일부 낡음)
-├── APP_PLAN.md                 초기 앱 기획서 (07-08, 데이터 계약의 출처)
-├── health_care_bot_mvp_screen_plan.md   MVP 화면 기획 (07-11)
 ├── app_reference.png           앱 레퍼런스 스크린샷
 ├── src/                        런타임 (컨테이너가 실행)
 │   ├── main.py                 통합 진입점: 루프 + CLI + 텔레메트리
@@ -201,7 +198,7 @@ health_care_bot/
 │   ├── Dockerfile              Ubuntu 22.04 + python3.10 + ai-edge-litert + pyserial
 │   ├── requirements.txt
 │   └── run.sh                  빌드 + 실행 (카메라/시리얼 노드 자동 탐색, tty 유무 감지, PITCH_SIGN/YAW_SIGN 지원)
-├── provision/                  와이파이 설정, 부팅 자동 시작 유닛 (설치 안 함)
+├── provision/                  와이파이 설정, 부팅 자동 시작 유닛 (운동 앱만 설치함)
 ├── models/movenet_thunder_int8.tflite
 ├── scripts/                    벤치·도구 (런타임 아님)
 │   ├── calibrate_st3215.py     중앙 재캘리브레이션 / 긴급정지
@@ -232,12 +229,12 @@ health_care_bot/
 | 07 | [`07_runbook.md`](docs/07_runbook.md) | 실행·배포 런북 (디바이스/PC, 환경 확인) |
 | 08 | [`08_troubleshooting.md`](docs/08_troubleshooting.md) | 증상 → 원인 함정 색인 |
 | 09 | [`09_performance_roadmap.md`](docs/09_performance_roadmap.md) | 성능 실측 + 다음 할 일 우선순위 |
-| 10 | [`10_wifi_setup.md`](docs/10_wifi_setup.md) | 키보드 없이 QR로 와이파이 설정 (실기 확인 전) |
+| 10 | [`10_wifi_setup.md`](docs/10_wifi_setup.md) | 키보드 없이 QR로 와이파이 설정 (갤럭시 1대로 확인) |
 | — | [`docs/history/`](docs/history/) · [`docs/issues/`](docs/issues/) | 기록(append-only) — 한 사건 한 파일 |
 | — | [`docs/history/2026-12-30_01`](docs/history/2026-12-30_01_tracking_v3_and_rep_counting.md) | **가장 최신** — 추적 v3, 스쿼트 엉덩이 높이 기준, NPU 계획 정정 |
 | — | [`docs/history/2026-09-09_01`](docs/history/2026-09-09_01_repo_clonability_fixed_deploy_ui_committed.md) | 배포 UI를 `web/app/`으로 커밋, Dockerfile CMD·mock_serve 수정 |
 | — | [`docs/history/2026-08-08_01_session_handoff.md`](docs/history/2026-08-08_01_session_handoff.md) | 실기 맥락 — 경비 모드, PTZ 버그 3건, Tailscale 원격접속 |
-| — | [`web/ARCHITECTURE.md`](web/ARCHITECTURE.md) · [`APP_GUIDE.md`](APP_GUIDE.md) | 웹앱 설계 근거 / React 시절 실행 가이드(일부 낡음) |
+| — | [`web/ARCHITECTURE.md`](web/ARCHITECTURE.md) · [`docs/archive/`](docs/archive/) | 웹앱 설계 근거 / 2026년 7월 기획서와 React 시절 가이드(보관) |
 | — | [`donghee-ai/unoq-edge-ai-lines`](https://github.com/donghee-ai/unoq-edge-ai-lines) | **자매 리포** — Vision/Pose/ASR 3 라인 실측 기록. 본 라인의 모델 출처 |
 
 ---

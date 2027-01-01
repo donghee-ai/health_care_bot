@@ -46,9 +46,9 @@ The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live
 
 | # | Feature | Implementation | Status |
 |---|---|---|---|
-| 1 | **Squat** counting | hip height converted to a knee angle, thresholds adapt to the recent standing pose | replayed on one recorded session; live accuracy not yet measured |
-| 2 | **Overhead press** counting | shoulder elevation elbow-shoulder-hip, 60°↔140° | works; 10 counted in one single-person session, multi-person accuracy not measured |
-| 3 | **Side lateral raise** counting | same shoulder elevation angle, 35°↔80° | works; same session, 10 counted |
+| 1 | **Squat** counting | hip height converted to a knee angle, thresholds adapt to the recent standing pose | counted 7 of 7 live reps on 2027-01-01 (one person); multi-person accuracy not measured |
+| 2 | **Overhead press** counting | shoulder elevation elbow-shoulder-hip, 60°↔140° | works; missed some reps in the 2027-01-01 live test, multi-person accuracy not measured |
+| 3 | **Side lateral raise** counting | same shoulder elevation angle, 35°↔80° | works; missed some reps in the same test |
 | 4 | **PTZ auto-tracking** | two ST3215 bus servos, continuous tracking from estimated bearing and velocity + inertial recovery on loss | runs on hardware; in simulation it loses targets at 45°/s or faster |
 | 5 | **Web app** (`:8080/app`) | live MJPEG + counters + PTZ control + telemetry | verified on hardware |
 | 6 | **Guard mode** | a fourth mode, separate from exercise. Homes immediately on entry → arms after 5 s → on person detection, tracks and captures automatically (`captures/`) → returns home after 10 s with no detection. Manual capture and a photo gallery are available from the web UI | verified on hardware |
@@ -179,7 +179,6 @@ it already. If the file is missing, restore it with `git checkout -- models/`.
 health_care_bot/
 ├── README.md / README_KR.md    entry point (English / Korean)
 ├── THIRD_PARTY.md              third-party attribution (fonts, model, protocol)
-├── APP_GUIDE.md · APP_PLAN.md · health_care_bot_mvp_screen_plan.md   early app plans (partly outdated)
 ├── app_reference.png           early app reference image
 ├── design_demos/               two standalone HTML design studies
 ├── src/                        runtime (what the container executes)
@@ -199,7 +198,7 @@ health_care_bot/
 │   ├── src/                    Vite + React design studies — archived, not served
 │   └── dist/                   build output of the above — gitignored, /app works without it
 ├── docker/                     Dockerfile · requirements.txt · run.sh
-├── provision/                  Wi-Fi setup, start-on-boot units (not installed)
+├── provision/                  Wi-Fi setup, start-on-boot units (only the exercise app is installed)
 ├── models/                     movenet_thunder_int8.tflite
 ├── scripts/                    benchmarks and tools (not runtime)
 ├── ptz/sketch/                 MCU sketch — unused (MCU track on hold)
@@ -226,7 +225,7 @@ All documents below are in Korean.
 | 07 | [`07_runbook.md`](docs/07_runbook.md) | run/deploy runbook (device and PC) |
 | 08 | [`08_troubleshooting.md`](docs/08_troubleshooting.md) | symptom → cause index |
 | 09 | [`09_performance_roadmap.md`](docs/09_performance_roadmap.md) | measured performance + prioritized next steps |
-| 10 | [`10_wifi_setup.md`](docs/10_wifi_setup.md) | Wi-Fi setup by QR, no keyboard (실기 확인 전, not yet verified on the device) |
+| 10 | [`10_wifi_setup.md`](docs/10_wifi_setup.md) | Wi-Fi setup by QR, no keyboard (verified with one Galaxy phone) |
 | — | [`docs/history/`](docs/history/) · [`docs/issues/`](docs/issues/) | append-only records — one event per file |
 
 ---

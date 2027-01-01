@@ -1,11 +1,13 @@
 # Health Care Bot Live — 실행 가이드 & 구조
 
+> **보관 문서입니다(2026년 7월).** 지금 동작과 다른 내용이 있습니다. 현재 문서는 [`docs/00`](../00_project_blueprint.md)부터 보세요.
+
 `APP_PLAN.md`(및 화면 분리형 개정판) 기반으로 만든 모바일 웹 앱(PWA)의 실행
 방법과 코드 구조를 정리한 문서. 로봇 자체(추론 루프, PTZ 하드웨어)는
 `README.md`를 참고하고, 본 문서는 **웹 앱 계층**(`web/` + `src/`에 추가된
-API)만 다룬다. "왜 이렇게 만들었나"는 [`web/ARCHITECTURE.md`](web/ARCHITECTURE.md),
-의사결정/이슈 히스토리는 [`docs/history/`](docs/history/) ·
-[`docs/issues/`](docs/issues/) 참고.
+API)만 다룬다. "왜 이렇게 만들었나"는 [`web/ARCHITECTURE.md`](../../web/ARCHITECTURE.md),
+의사결정/이슈 히스토리는 [`docs/history/`](../history) ·
+[`docs/issues/`](../issues) 참고.
 
 ## 1. 한눈에 보는 구조
 
@@ -157,5 +159,5 @@ cd web && npm run build
 | 스트림이 "재연결 중"에서 멈춤 | 백엔드(`--serve` 포트)가 실행 중인지, `/stream.mjpg`가 직접 열리는지 확인 |
 | dev 서버에서 상태가 안 뜸 | `VITE_BACKEND_URL`이 실제 백엔드(또는 `mock_serve.py`) 주소를 가리키는지 확인 |
 | Windows에서 `mock_serve.py` 실행 시 `ModuleNotFoundError: No module named 'cv2'` | conda `(base)` 등 cv2 없는 Python이 잡힌 것. `cv2`가 설치된 인터프리터를 직접 지정해서 실행 (예: `& "C:\...\Python314\python.exe" scripts/mock_serve.py`) 하거나 `pip install opencv-python numpy` |
-| Git Bash에서 `adb push`가 "성공" 로그를 내고도 디바이스에 실제로 반영 안 됨 | MSYS가 리모트 경로(`/home/arduino/...`)를 Windows 경로로 잘못 변환하는 문제. **PowerShell로 adb 명령 실행** — 상세: [`docs/issues/2026-07-11_01_adb_push_msys_path_mangling.md`](docs/issues/2026-07-11_01_adb_push_msys_path_mangling.md) |
-| `web/dist`를 다시 push했는데 반영이 안 됨 | remote `web/dist`가 이미 있으면 `adb push`가 안에 `web/dist/dist/`로 중첩시킨다. `adb shell "rm -rf .../web/dist"` 먼저 실행 후 push — 상세: [`docs/issues/2026-07-11_02_adb_push_directory_nests_when_remote_exists.md`](docs/issues/2026-07-11_02_adb_push_directory_nests_when_remote_exists.md) |
+| Git Bash에서 `adb push`가 "성공" 로그를 내고도 디바이스에 실제로 반영 안 됨 | MSYS가 리모트 경로(`/home/arduino/...`)를 Windows 경로로 잘못 변환하는 문제. **PowerShell로 adb 명령 실행** — 상세: [`docs/issues/2026-07-11_01_adb_push_msys_path_mangling.md`](../issues/2026-07-11_01_adb_push_msys_path_mangling.md) |
+| `web/dist`를 다시 push했는데 반영이 안 됨 | remote `web/dist`가 이미 있으면 `adb push`가 안에 `web/dist/dist/`로 중첩시킨다. `adb shell "rm -rf .../web/dist"` 먼저 실행 후 push — 상세: [`docs/issues/2026-07-11_02_adb_push_directory_nests_when_remote_exists.md`](../issues/2026-07-11_02_adb_push_directory_nests_when_remote_exists.md) |

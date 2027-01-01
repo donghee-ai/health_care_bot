@@ -1,8 +1,8 @@
 # Health Care Bot Live — 아키텍처 & 설계 근거
 
 이 문서는 "무엇을 만들었나"가 아니라 **"왜 이렇게 만들었나"**를 남긴다. 구현
-상세와 실행 방법은 [`APP_GUIDE.md`](../APP_GUIDE.md), 기획 원안은
-[`APP_PLAN.md`](../APP_PLAN.md) / [`health_care_bot_mvp_screen_plan.md`](../health_care_bot_mvp_screen_plan.md)
+상세와 실행 방법은 [`APP_GUIDE.md`](../docs/archive/APP_GUIDE.md), 기획 원안은
+[`APP_PLAN.md`](../docs/archive/APP_PLAN.md) / [`health_care_bot_mvp_screen_plan.md`](../docs/archive/health_care_bot_mvp_screen_plan.md)
 참고.
 
 ## 1. 전체 데이터 흐름
@@ -180,7 +180,7 @@ Pretendard 원본 2.0MB는 "QR 스캔 후 3초"(§2) 목표와 충돌해서,
 ## 10. 관련 문서
 
 - **디자인 시안 4종 & 서체·색 결정 근거: [`DESIGN.md`](./DESIGN.md)**
-- 실행 방법: [`APP_GUIDE.md`](../APP_GUIDE.md)
-- 기획 원안: [`APP_PLAN.md`](../APP_PLAN.md), [`health_care_bot_mvp_screen_plan.md`](../health_care_bot_mvp_screen_plan.md)
+- 실행 방법: [`APP_GUIDE.md`](../docs/archive/APP_GUIDE.md)
+- 기획 원안: [`APP_PLAN.md`](../docs/archive/APP_PLAN.md), [`health_care_bot_mvp_screen_plan.md`](../docs/archive/health_care_bot_mvp_screen_plan.md)
 - 로봇 본체 아키텍처(추론 루프/PTZ 하드웨어): [`README.md`](../README.md)
 - 의사결정 히스토리: [`docs/history/`](../docs/history/)

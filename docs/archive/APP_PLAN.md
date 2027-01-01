@@ -1,5 +1,7 @@
 # UNO Q Health Care Bot 앱 기획서
 
+> **보관 문서입니다(2026년 7월).** 지금 동작과 다른 내용이 있습니다. 현재 문서는 [`docs/00`](../00_project_blueprint.md)부터 보세요.
+
 ## 1. 목표
 
 Arduino UNO Q 기반 헬스 케어 로봇을 시연 현장에서 바로 체험할 수 있는 모바일 웹 앱(PWA)으로 확장한다. 사용자는 QR 코드를 스캔해 별도 설치 없이 접속하고, 실시간 카메라 화면, 운동 카운트, 자세 상태, PTZ 카메라 제어를 한 화면에서 사용할 수 있어야 한다.
@@ -76,7 +78,7 @@ Arduino UNO Q 기반 헬스 케어 로봇을 시연 현장에서 바로 체험�
 
 레퍼런스 이미지:
 
-![Health Care Bot Live reference](docs/assets/health-care-bot-app-reference.png)
+![Health Care Bot Live reference](../assets/health-care-bot-app-reference.png)
 
 ## 4. 사용자 유형
 
