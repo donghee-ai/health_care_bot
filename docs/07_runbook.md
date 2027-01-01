@@ -154,10 +154,10 @@ docker stop health-care-bot
 
 > **세션을 끝낼 때 꼭 내릴 것.** 켜둔 채 두면 카메라 ON + 서보 torque ON 상태가 유지된다.
 
-### 3-5. 부팅 자동 시작 (설치 안 함)
+### 3-5. 부팅 자동 시작 (2027-01-01 보드에 설치)
 
-`provision/health-care-bot.service`는 파일만 만들어 두었다. **설치에는 동희 승인과 sudo 비밀번호가
-필요하고, 실기 확인 전이다.** 부팅할 때 `docker/run.sh`를 실행하고, 0이 아닌 코드로 끝나면 5초 뒤 다시
+`provision/health-care-bot.service`를 보드에 설치했다. 재부팅 명령 뒤 약 40초에 앱이 열리고 카메라와 서보도
+연결되는 것을 확인했다(1회). 설치에는 sudo 비밀번호가 필요하다. 부팅할 때 `docker/run.sh`를 실행하고, 0이 아닌 코드로 끝나면 5초 뒤 다시
 실행한다. 와이파이 유닛(`health-care-bot-wifi.service`, [`10`](10_wifi_setup.md) §6)과 서로 기다리지
 않으므로 하나만 설치해도 된다. 와이파이가 없어 AP가 켜진 상태에서도 앱은 `http://10.42.0.1:8080/app`으로 열린다.
 
