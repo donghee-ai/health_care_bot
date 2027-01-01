@@ -14,12 +14,13 @@ import uuid
 _lock = threading.Lock()
 
 # === 운영자 제어권 lock ===
-# PIN은 HCB_OPERATOR_PIN 환경변수로만 받는다. docker/run.sh가 무작위로 만들어 넘긴다.
-# 없거나 예전에 공개된 값이면 운영자 기능을 잠근다 (운동은 그대로 된다).
+# 기본은 PIN 없음이다 (동희 결정, 2027-01-01). 같은 네트워크의 누구나 제어권을 받는다.
+# HCB_OPERATOR_PIN을 주면 그때만 PIN을 묻는다. 짧거나 예전에 공개된 값이면 운영자 기능을 잠근다.
 _operator_pin = os.environ.get("HCB_OPERATOR_PIN", "").strip()
-if len(_operator_pin) < 4 or _operator_pin == "1234":
+_pin_off = not _operator_pin
+if not _pin_off and (len(_operator_pin) < 4 or _operator_pin == "1234"):
     _operator_pin = ""
-    print("[app] HCB_OPERATOR_PIN이 없거나 쓸 수 없는 값이라 운영자 기능을 잠급니다", flush=True)
+    print("[app] HCB_OPERATOR_PIN이 쓸 수 없는 값이라 운영자 기능을 잠급니다", flush=True)
 # client_id는 제어권을 증명하는 열쇠다. 짧으면 추측할 수 있고, stats.json에 내보내면 누구나 쓸 수 있다
 _MIN_CLIENT_ID = 16
 _control_client_id = None
@@ -64,14 +65,25 @@ def _now_ms():
 
 # ---------- 운영자 제어권 ----------
 
-def claim_control(client_id: str, pin: str, addr: str = "") -> dict:
-    """PIN이 맞으면 제어권을 준다. 다른 기기가 쥐고 있어도 PIN을 아는 쪽이 넘겨받는다."""
+def _grant(client_id: str) -> dict:
+    """_lock을 쥔 채로 부른다."""
     global _control_client_id, _control_expires_ms
+    _control_client_id = client_id
+    _control_expires_ms = _now_ms() + _CONTROL_LOCK_MS
+    return {"ok": True, "lock_until_ms": int(_control_expires_ms)}
+
+
+def claim_control(client_id: str, pin: str, addr: str = "") -> dict:
+    """제어권을 준다. 다른 기기가 쥐고 있어도 넘겨받는다. PIN을 켠 경우에는 맞아야 준다."""
     with _lock:
-        if not _operator_pin:
-            return {"ok": False, "error": "pin_not_set"}
         if len(client_id) < _MIN_CLIENT_ID:
             return {"ok": False, "error": "bad_client_id"}
+        if _pin_off:
+            return _grant(client_id)
+        if not _operator_pin:
+            return {"ok": False, "error": "pin_not_set"}
+        if not pin:                         # 앱이 PIN이 필요한지 물어본 것. 실패로 세지 않는다
+            return {"ok": False, "error": "pin_required"}
         t = time.monotonic()
         for k in [k for k, v in _pin_fails.items() if t - v[1] >= PIN_BLOCK_S]:
             del _pin_fails[k]
@@ -83,10 +95,7 @@ def claim_control(client_id: str, pin: str, addr: str = "") -> dict:
             _pin_fails[addr] = [fails[0] + 1, t]
             return {"ok": False, "error": "invalid_pin"}
         _pin_fails.pop(addr, None)
-        now = _now_ms()
-        _control_client_id = client_id
-        _control_expires_ms = now + _CONTROL_LOCK_MS
-        return {"ok": True, "lock_until_ms": int(_control_expires_ms)}
+        return _grant(client_id)
 
 
 def heartbeat_control(client_id: str) -> dict:

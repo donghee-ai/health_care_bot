@@ -104,12 +104,12 @@ cd ~/health_care_bot
 bash docker/run.sh                    # 카메라/서보 노드 자동 탐색 + 기동
 ```
 
-접속: `http://192.168.0.50:8080/app` (종목 변경과 초기화는 바로 됨. 경비 모드·카메라 조작·사진은 PIN)
+접속: `http://192.168.0.50:8080/app` (경비 모드·카메라 조작·사진까지 모두 PIN 없이 됨)
 
 중지: `docker stop health-care-bot`
 
-운영자 PIN 확인: `cat ~/.config/health_care_bot/operator_pin` (`run.sh`가 처음에 무작위로 만든다).
-부팅 자동 시작은 유닛 파일만 있고 설치하지 않았다: [`docs/07_runbook.md`](docs/07_runbook.md) §3-5
+PIN을 쓰려면 `HCB_OPERATOR_PIN`(4자 이상)을 주고 실행한다.
+부팅 자동 시작은 보드에 설치했다: [`docs/07_runbook.md`](docs/07_runbook.md) §3-5
 
 > **실행 전 확인** — `/dev/videoN`·`/dev/ttyACM*` 번호는 **부팅마다 바뀐다.**
 > `run.sh`가 이름으로 자동 탐색하지만, 기동 로그의 `camera:` / `serial:` 줄을 꼭 볼 것.
@@ -136,8 +136,8 @@ sudo tailscale funnel --https=443 off   # 다 보여준 뒤 반드시 끌 것
 접속(외부): `https://<기기이름>.<tailnet>.ts.net/app` — 실제 주소는 기기에서 `tailscale status`로 확인(공개 리포라 적지 않는다)
 접속(Tailscale 기기끼리, Funnel 없이): UNO Q의 Tailscale IP로 직접 (`tailscale ip -4`로 확인)
 
-> **영상, 종목 변경, 초기화에는 인증이 없다.** Funnel이 켜진 동안엔 그 링크를 아는 누구나
-> 카메라 영상을 볼 수 있다(카메라 조작과 경비 모드 사진은 PIN 필요) — 데모 보여줄 때만
+> **기본으로는 앱 전체에 인증이 없다.** Funnel이 켜진 동안엔 그 링크를 아는 누구나
+> 카메라 영상과 경비 모드 사진을 보고 카메라를 움직일 수 있다 — 데모 보여줄 때만
 > 켰다 끄는 용도로 쓸 것, 상시 노출 금지.
 >
 > **뷰어(스트림 접속자)가 늘수록 FPS가 떨어진다** — 뷰어 0명 ~11.3 FPS, 1명 ~10,
@@ -285,10 +285,9 @@ PTZ 파라미터의 의미와 튜닝 지침: [`docs/03_algorithm_ptz_tracking.md
 - **ST3215는 공장 출하 ID가 모두 1** — 체인에 물리기 전에 낱개로 yaw=1/pitch=2를
   나눠 기록해야 한다. ID 변경은 **즉시 반영**된다("전원 재투입 필요"라는 일반 SDK
   문구와 다름): [`docs/issues/2026-07-16_01`](docs/issues/2026-07-16_01_servo_id_change_takes_effect_immediately.md)
-- **영상과 상태는 인증 없이 보인다.** 관람객은 종목 변경과 횟수 초기화만 할 수 있고, 경비 모드·카메라
-  직접 조작·촬영·사진 보기는 운영자 PIN이 필요하다. **로컬 LAN 외부 노출 금지.** PIN은
-  `docker/run.sh`가 `~/.config/health_care_bot/operator_pin`에 무작위로 만들며, 환경변수
-  `HCB_OPERATOR_PIN`이 없으면 운영자 기능이 잠긴다. **Tailscale Funnel(§3.2)도 이 규칙에서 예외가 아니다** —
+- **기본으로는 인증이 없다.** 같은 네트워크의 누구나 영상을 보고 카메라를 움직이고 사진을 찍고 볼 수
+  있다. **로컬 LAN 외부 노출 금지.** `HCB_OPERATOR_PIN`을 주면 경비 모드·카메라 직접 조작·촬영·사진
+  보기에 PIN을 묻는다. **Tailscale Funnel(§3.2)도 이 규칙에서 예외가 아니다** —
   켜져 있는 동안엔 인터넷 전체에 영상이 노출되는 것과 같으니 데모 끝나면
   반드시 끌 것.
 - **UNO Q는 USB 호스트 VBUS가 꺼져 있다** — 버스파워 허브/장치는 인식되지 않는다.

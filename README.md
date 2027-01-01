@@ -108,13 +108,13 @@ cd ~/health_care_bot
 bash docker/run.sh                    # auto-detects camera/servo nodes and starts
 ```
 
-Open `http://192.168.0.50:8080/app` — switching exercises and resetting reps work right away; guard mode, manual camera
-control and photos ask for the operator PIN.
+Open `http://192.168.0.50:8080/app` — everything works without a PIN, including guard mode, manual
+camera control and photos.
 
 Stop with `docker stop health-care-bot`.
 
-Operator PIN: `cat ~/.config/health_care_bot/operator_pin` (`run.sh` generates it on first run).
-A systemd unit for start-on-boot exists but is not installed: [`docs/07_runbook.md`](docs/07_runbook.md) §3-5.
+To require a PIN for operator features, set `HCB_OPERATOR_PIN` (4+ characters) before running.
+Start-on-boot (systemd unit) is installed on the board: [`docs/07_runbook.md`](docs/07_runbook.md) §3-5.
 
 > **Check before running** — `/dev/videoN` and `/dev/ttyACM*` numbers **change on every
 > boot.** `run.sh` finds them by name, but always read the `camera:` / `serial:` lines in
@@ -143,8 +143,8 @@ External URL: `https://<device>.<tailnet>.ts.net/app` — find the real address 
 `tailscale status` on the device (not written here; this repo is public).
 Between Tailscale devices without Funnel, use the UNO Q's Tailscale IP (`tailscale ip -4`).
 
-> **The video, exercise switching and reset have no authentication.** While Funnel is on, anyone
-> with the link can watch the camera (driving the PTZ and guard-mode photos need the PIN) — use it only while showing a demo, and never leave it exposed.
+> **Nothing in the app has authentication by default.** While Funnel is on, anyone
+> with the link can watch and move the camera and see guard-mode photos — use it only while showing a demo, and never leave it exposed.
 >
 > **FPS drops as stream viewers accumulate** — ~11.3 FPS with no viewer, ~10 with one, down
 > to ~8 with two (e.g. PC + phone), measured. The cause is Python GIL thread contention plus
@@ -274,10 +274,9 @@ PTZ parameter meanings and tuning: [`docs/03_algorithm_ptz_tracking.md`](docs/03
 - **ST3215 servos all ship with ID 1** — assign yaw=1 / pitch=2 individually before chaining
   them. ID changes take effect **immediately** (unlike the generic SDK docs claiming a power
   cycle is needed): [`docs/issues/2026-07-16_01`](docs/issues/2026-07-16_01_servo_id_change_takes_effect_immediately.md)
-- **The video and stats are visible without authentication.** Visitors can only switch exercises and
-  reset reps; guard mode, manual camera control, capture and photos need the operator PIN. **Do not
-  expose beyond the local LAN.** `docker/run.sh` generates a random PIN in
-  `~/.config/health_care_bot/operator_pin`; without `HCB_OPERATOR_PIN` operator features stay locked.
+- **No authentication by default.** Anyone on the same network can watch the video, move the camera,
+  take photos and view them. **Do not expose beyond the local LAN.** Set `HCB_OPERATOR_PIN` to require
+  a PIN for guard mode, manual camera control, capture and photos.
   **Tailscale Funnel (§3.2) is no exception to this rule.**
 - **The UNO Q's USB host VBUS is off** — bus-powered hubs and devices are not enumerated.
   A **self-powered (externally powered) USB hub is mandatory.** If the camera *and* the servo

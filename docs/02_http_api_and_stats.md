@@ -25,7 +25,7 @@ POST /api/session/start | pause | resume | reset | finish
 
 - 서버: `http.server` + `ThreadingMixIn`, `0.0.0.0:8080`, 백그라운드 스레드.
 - **누구나**: 화면, 영상, `stats.json`, 운동 3종 사이의 종목 변경, 횟수 초기화.
-- **제어권(PIN) 필요**: 경비 모드 켜고 끄기, 카메라 조작, 촬영, 사진 보기, 세션 시작·정지·종료.
+- **제어권 필요** (기본은 PIN 없이 `claim`만 하면 받음): 경비 모드 켜고 끄기, 카메라 조작, 촬영, 사진 보기, 세션 시작·정지·종료.
 - CORS 헤더를 보내지 않는다. `POST`는 `Content-Type: application/json`이 아니면 `415`다. 그래서
   다른 사이트의 화면이 관람객 브라우저를 시켜 요청을 보낼 수 없다.
 
@@ -37,7 +37,7 @@ POST /api/session/start | pause | resume | reset | finish
 | GET | `/stream.mjpg` | — | 없음 |
 | GET | `/stats.json` | — | 없음 |
 | GET | `/app`, `/app/*` | — | 없음 |
-| POST | `/api/control/claim` | `{client_id, pin}` | PIN |
+| POST | `/api/control/claim` | `{client_id, pin?}` | PIN을 켰을 때만 PIN |
 | POST | `/api/control/heartbeat` | `{client_id}` | 보유자만 |
 | POST | `/api/control/release` | `{client_id}` | 보유자만 |
 | POST | `/api/ptz` | `{client_id, command, delta_deg?, enabled?}` | 제어권 |
@@ -109,11 +109,10 @@ idle ──start──> running ──pause──> paused ──resume──> ru
 
 ## 2. 제어권 모델
 
-- PIN은 `HCB_OPERATOR_PIN` 환경변수로만 받는다. 없거나 4자 미만이거나 예전 공개값 `1234`면 운영자
-  기능이 잠기고 `claim`은 `pin_not_set`을 돌려준다. 운동 기능은 그대로 된다.
-- `docker/run.sh`가 PIN을 만들고 넘긴다. 확인 방법: [`07_runbook.md`](07_runbook.md) §3-6.
-- `claim(client_id, pin)`: PIN이 맞으면 60초 제어권을 준다. 다른 기기가 쥐고 있어도 **PIN을 아는 쪽이
-  넘겨받는다.** `client_id`는 16자 이상이어야 한다(`bad_client_id`).
+- **기본은 PIN 없음**(2027-01-01 결정). `HCB_OPERATOR_PIN` 환경변수를 주면 PIN을 묻는다. 4자 미만이거나
+  예전 공개값 `1234`면 운영자 기능이 잠기고 `claim`은 `pin_not_set`을 돌려준다.
+- `claim(client_id, pin?)`: 60초 제어권을 준다. 다른 기기가 쥐고 있어도 **나중에 요청한 쪽이 넘겨받는다.**
+  PIN을 켰는데 비워 보내면 `pin_required`를 돌려주고 실패로 세지 않는다. `client_id`는 16자 이상이어야 한다(`bad_client_id`).
 - 같은 주소에서 연속 5번 틀리면 60초 동안 맞는 PIN도 받지 않는다(`too_many_attempts`, `retry_after_s`).
 - `heartbeat(client_id)`: 보유자면 60초 연장. 아니면 `not_holder`. `release(client_id)`: 해제.
 - 제어권은 프로세스 메모리에만 있어 재시작하면 사라진다.
@@ -240,7 +239,8 @@ idle ──start──> running ──pause──> paused ──resume──> ru
 
 ## 6. 보안 모델 (한계를 분명히)
 
-- 막으려는 것은 관람객의 오조작, 다른 관람객의 사진 열람, PIN 추측이다. 같은 와이파이의 통신을
+- **기본 설정에서는 같은 네트워크의 누구나 카메라를 움직이고 사진을 찍고 본다.** PIN을 켜면 관람객의
+  오조작과 사진 열람을 막는다. 같은 와이파이의 통신을
   엿보는 공격자는 막지 못한다. HTTP라서 PIN과 `client_id`가 암호화되지 않는다.
 - **영상과 `stats.json`은 여전히 누구나 본다.** 경비 모드의 실시간 영상도 마찬가지다.
 - 횟수 초기화와 종목 변경은 같은 와이파이의 누구나 할 수 있다. 의도한 동작이다.

@@ -99,7 +99,7 @@ bash docker/run.sh --shell          # 디버그 셸로 진입
 
 | 대상 | URL |
 |---|---|
-| 웹앱 (종목 변경·초기화는 누구나, 나머지는 PIN) | `http://192.168.0.50:8080/app` |
+| 웹앱 (PIN 없음) | `http://192.168.0.50:8080/app` |
 | 디버그 페이지 (스트림 + 원본 stats) | `http://192.168.0.50:8080/` |
 
 ### 3-1. `run.sh`가 해주는 것
@@ -110,7 +110,7 @@ bash docker/run.sh --shell          # 디버그 셸로 진입
 3. **시리얼 노드 자동 탐색** — `/dev/ttyACM*` → `/dev/ttyUSB*` 순
 4. `--net host`, `-v $PWD:/work`, 찾은 노드만 `--device`로 전달
 5. 노드가 없으면 눈에 띄는 경고 블록 출력
-6. 운영자 PIN 준비 (§3-6)
+6. `HCB_OPERATOR_PIN`을 줬으면 앱에 전달 (§3-6)
 
 ### 3-2. 기동 로그에서 반드시 볼 것
 
@@ -190,17 +190,11 @@ sudo systemctl daemon-reload
 - `docker stop health-care-bot`으로 내리면 정상 종료라 다시 켜지지 않는다. 다음 부팅에는 켜진다.
 - 이 유닛은 Funnel을 켜거나 끄지 않는다. 다만 `funnel --bg`로 켠 설정은 재부팅 뒤에도 남는다.
 
-### 3-6. 운영자 PIN
+### 3-6. 운영자 PIN (기본 없음)
 
-`run.sh`가 처음 실행될 때 6자리 PIN을 무작위로 만들어 `~/.config/health_care_bot/operator_pin`에 0600으로
-저장하고 계속 쓴다. 로그에는 값이 나오지 않는다.
-
-```bash
-cat ~/.config/health_care_bot/operator_pin            # 확인
-rm ~/.config/health_care_bot/operator_pin             # 바꾸기: 지우고 다시 실행하면 새로 만든다
-```
-
-한 번만 다른 값을 쓰려면 `HCB_OPERATOR_PIN` 환경변수를 준다. PIN을 화면이나 저장소에 적어 두지 않는다.
+기본으로는 PIN을 묻지 않는다(2027-01-01 결정). 같은 네트워크의 누구나 카메라 조작·촬영·사진 보기를 할 수 있다.
+다시 켜려면 `HCB_OPERATOR_PIN`(4자 이상)을 주고 `run.sh`를 실행한다. 자동 시작에 적용하려면
+`sudo systemctl edit health-care-bot`에서 `[Service]` 아래 `Environment=HCB_OPERATOR_PIN=...`을 넣고 다시 시작한다.
 
 ## 4. 개발 PC 실행
 

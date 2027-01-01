@@ -357,6 +357,8 @@ class Api(unittest.TestCase):
         self.assertFalse(self.w.apply_reset())
 
     def test_pin_guessing_is_slowed(self):
+        for _ in range(app_state.PIN_MAX_FAILS + 1):      # 빈 값은 물어보는 것이라 실패로 세지 않는다
+            self.assertEqual(self.post("/api/control/claim")[1]["error"], "pin_required")
         for _ in range(app_state.PIN_MAX_FAILS):
             self.assertEqual(self.post("/api/control/claim", pin="0000")[1]["error"], "invalid_pin")
         r = self.post("/api/control/claim", pin=PIN)[1]
@@ -366,13 +368,15 @@ class Api(unittest.TestCase):
             v[1] -= app_state.PIN_BLOCK_S
         self.assertTrue(self.post("/api/control/claim", pin=PIN)[1]["ok"])
 
-    def test_no_public_default_pin(self):
-        code = "import app_state as a; print(a.claim_control('x'*32, '1234')['error'], a.claim_control('x'*32, '')['error'])"
-        for env in ({}, {"HCB_OPERATOR_PIN": "1234"}, {"HCB_OPERATOR_PIN": ""}):
+    def test_pin_is_optional(self):
+        """PIN을 안 주면 누구나 제어권을 받고, 약한 PIN을 주면 열리지 않고 잠긴다."""
+        code = ("import app_state as a; print(a.claim_control('x'*32, '1234').get('error'),"
+                " a.claim_control('x'*32, '').get('error'))")
+        for env, want in (({}, "None"), ({"HCB_OPERATOR_PIN": ""}, "None"), ({"HCB_OPERATOR_PIN": "1234"}, "pin_not_set")):
             clean = {k: v for k, v in os.environ.items() if k != "HCB_OPERATOR_PIN"}
             out = subprocess.run([sys.executable, "-c", code], cwd=ROOT / "src", env={**clean, **env},
                                  capture_output=True, text=True).stdout
-            self.assertEqual(out.split()[-2:], ["pin_not_set", "pin_not_set"], env)
+            self.assertEqual(out.split()[-2:], [want, want], env)
 
     def test_stale_frames_are_reported(self):
         http_server.update_live_state(np.zeros((8, 8, 3), np.uint8), {"frame": 1})

@@ -30,8 +30,7 @@
 #                  다시 재조립해서 반전되면 1로 되돌릴 것.
 #   YAW_SIGN       기본 1. 좌/우 뒤집힘이 생기면 이쪽을 -1로.
 #   HTTP_PORT      기본 8080
-#   HCB_OPERATOR_PIN  운영자 PIN. 미지정이면 ~/.config/health_care_bot/operator_pin을 쓰고,
-#                  파일도 없으면 6자리 무작위로 만든다. 확인: cat ~/.config/health_care_bot/operator_pin
+#   HCB_OPERATOR_PIN  운영자 PIN(4자 이상). 기본은 없음 - 누구나 카메라 조작·촬영·사진 보기를 할 수 있다
 #   AUTO_RESET_S   사람이 이만큼(초) 안 보이면 횟수 자동 초기화. 기본 30, 0이면 끔
 #
 # 종료 코드: 3=카메라 프레임 없음, 4=추론 오류 반복. systemd 유닛(provision/health-care-bot.service)이
@@ -158,23 +157,8 @@ echo
 SERIAL_ARG=()
 [ -e "${SERIAL_DEV}" ] && SERIAL_ARG=(--serial "${SERIAL_DEV}")
 
-# 운영자 PIN - 저장소 밖에 0600으로 한 번 만들어 계속 쓴다. 로그에는 값을 찍지 않는다
-PIN_FILE="${HOME}/.config/health_care_bot/operator_pin"
-if [ -z "${HCB_OPERATOR_PIN:-}" ]; then
-    if [ ! -s "${PIN_FILE}" ]; then
-        mkdir -p -m 700 "$(dirname "${PIN_FILE}")"
-        (
-            umask 077
-            n="$(od -An -N4 -tu4 /dev/urandom | tr -d ' \n')"
-            printf '%06d\n' "$((n % 1000000))" > "${PIN_FILE}.tmp"
-        )
-        mv "${PIN_FILE}.tmp" "${PIN_FILE}"
-        echo "==> 운영자 PIN을 새로 만들었습니다"
-    fi
-    chmod 600 "${PIN_FILE}"
-    HCB_OPERATOR_PIN="$(tr -d '[:space:]' < "${PIN_FILE}")"
-    echo "    pin    : cat ${PIN_FILE}"
-fi
+# 운영자 PIN - 기본은 없음. 쓰려면 HCB_OPERATOR_PIN을 주고 실행한다
+HCB_OPERATOR_PIN="${HCB_OPERATOR_PIN:-}"
 export HCB_OPERATOR_PIN     # 값은 환경으로만 넘긴다 (docker 명령줄에 쓰면 ps에 보인다)
 
 exec docker run --rm "${TTY_ARGS[@]}" \

@@ -12,7 +12,7 @@
 | 사람이 있는데 안 센다 | 몸이 가려져 사람으로 확인되지 않음. `stats.json`의 `person` 확인 | [`04`](04_algorithm_exercise.md) §3-3 |
 | 횟수가 저절로 오른다 | 그때의 `person.present`, `person.score`, `too_fast`를 기록해 원인을 가른다 | [`04`](04_algorithm_exercise.md) §3-3 |
 | 횟수가 갑자기 0이 됐다 | 누군가 초기화를 눌렀거나 30초 동안 사람이 안 보임. `last_reset.reason`으로 구분 | [`04`](04_algorithm_exercise.md) §3-3 |
-| PIN을 모른다 / 여러 번 틀려 막혔다 | `cat ~/.config/health_care_bot/operator_pin` / 60초 뒤 다시 입력 | [`07`](07_runbook.md) §3-6 |
+| PIN을 모른다 / 여러 번 틀려 막혔다 | 기본은 PIN 없음. 켰다면 `HCB_OPERATOR_PIN` 값 확인 / 60초 뒤 다시 입력 | [`07`](07_runbook.md) §3-6 |
 | `.local` 주소가 안 열린다 | mDNS를 못 쓰는 폰(갤럭시 S24 Ultra 크롬에서 확인). IP로 연다 | [`10`](10_wifi_setup.md) §4 |
 | 폰만 접속이 안 된다 | 폰 랜덤 MAC | §2 |
 | 카메라·서보가 **둘 다** 안 잡힌다 | 허브 전원(호스트 VBUS) | §3 |
