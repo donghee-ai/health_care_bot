@@ -73,15 +73,18 @@ if rest[:2] == ["general", "permissions"]:
             print(f"org.freedesktop.NetworkManager.{name}:{w['permission']}")
 elif rest[:2] == ["device", "show"]:
     with World() as w:
-        p = next((p for p in w["profiles"] if p["uuid"] == w["active"]), None)
+        on = w.get("active_ap", "") if rest[2:3] == ["ap0"] else w["active"]
+        p = next((p for p in w["profiles"] if p["uuid"] == on), None)
         if fields.startswith("IP4"):
             print("192.168.7.23/24")
         elif fields == "GENERAL.REASON":
             print(w.get("reason") or "0 (No reason given)")
-        elif w.get("stuck"):        # 접속이 끝나지 않고 어느 단계에 멈춘 상태
+        elif w.get("stuck") and rest[2:3] != ["ap0"]:        # 접속이 끝나지 않고 어느 단계에 멈춘 상태
             print("\n".join([w["stuck"], p["name"] if p else "", p["uuid"] if p else ""]))
         else:
             print("\n".join(["100 (connected)", p["name"], p["uuid"]] if p else ["30 (disconnected)", "", ""]))
+elif rest[:2] == ["device", "set"]:
+    pass
 elif rest[:3] == ["device", "wifi", "list"]:
     with World() as w:
         for n in w["networks"]:
@@ -108,6 +111,8 @@ elif rest[:2] == ["connection", "delete"]:
         w["stuck"] = ""
         if w["active"] == p["uuid"]:
             w["active"] = ""
+        if w.get("active_ap") == p["uuid"]:
+            w["active_ap"] = ""
 elif rest[:2] == ["connection", "modify"]:
     with World() as w:
         p = find(w, *rest[2:4])
@@ -120,6 +125,9 @@ elif rest[:2] == ["connection", "up"]:
         p["psk"] = secret or p["psk"]
         is_ap = p["props"].get("802-11-wireless.mode") == "ap"
         net = next((n for n in w["networks"] if n["hex"] == p["props"].get("802-11-wireless.ssid")), None)
+        if is_ap and p["props"].get("ifname") == "ap0":
+            w["active_ap"] = p["uuid"]
+            sys.exit(0)
         if is_ap or (net and net.get("password", "") == p["psk"] and not net.get("mode")):
             w["active"] = p["uuid"]
             sys.exit(0)

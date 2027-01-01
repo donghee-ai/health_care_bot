@@ -42,6 +42,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import qr
 
 IFNAME = "wlan0"
+AP_IF = "ap0"           # ap_iface.py가 만드는 AP 전용 인터페이스
+# 있으면 AP를 끄지 않고 wlan0으로 다른 와이파이에 붙는다. 없으면 wlan0 하나로 번갈아 쓴다
+DUAL = pathlib.Path("/sys/class/net", AP_IF).exists()
 NMCLI = ["nmcli"]
 AP_IP, AP_PREFIX, PORT = "10.42.0.1", 24, 8088
 APP_PORT = 8080
@@ -284,10 +287,10 @@ class Nm:
             raise NmError(p.returncode, text)
         return out.decode("utf-8", "replace")
 
-    def device(self) -> tuple:
+    def device(self, ifname: str = "") -> tuple:
         """(상태 번호, 프로필 이름, 프로필 UUID). 100이면 연결됨."""
         out = self.run("-e", "no", "-g", "GENERAL.STATE,GENERAL.CONNECTION,GENERAL.CON-UUID",
-                       "device", "show", IFNAME).split("\n")
+                       "device", "show", ifname or IFNAME).split("\n")
         num = re.match(r"\d+", out[0])
         return (int(num.group()) if num else 0, *(out[1:3] + ["", ""])[:2])
 
@@ -313,7 +316,7 @@ class Nm:
         return state == 100 and name != AP_CON and not name.startswith(TRY_PREFIX)
 
     def ap_active(self) -> bool:
-        state, name, _ = self.device()
+        state, name, _ = self.device(AP_IF if DUAL else IFNAME)
         return state == 100 and name == AP_CON
 
     def missing_permissions(self) -> list:
@@ -378,7 +381,9 @@ class Nm:
     def start_ap(self, ap: dict) -> None:
         self.delete_own()
         sec = "802-11-wireless-security."
-        self.run("connection", "add", "save", "no", "type", "wifi", "ifname", IFNAME,
+        if DUAL:        # 저장된 와이파이가 AP 인터페이스에 자동으로 붙지 않게
+            self.run("device", "set", AP_IF, "autoconnect", "no")
+        self.run("connection", "add", "save", "no", "type", "wifi", "ifname", AP_IF if DUAL else IFNAME,
                  "con-name", AP_CON, "autoconnect", "no",
                  "802-11-wireless.ssid", ap["ssid"], "802-11-wireless.mode", "ap",
                  "802-11-wireless.band", "bg", sec + "key-mgmt", "wpa-psk", sec + "proto", "rsn",
@@ -460,6 +465,7 @@ class Portal:
         self.phase, self.error, self.target = "ready", "", ""
         self.job = None
         self.saved, self.ip, self.uuid, self.move = {}, "", "", False
+        self.wifi = {"ssid": "", "ip": ""}      # 지금 붙어 있는 다른 와이파이 (DUAL일 때만)
 
     def scan(self) -> None:
         try:
@@ -500,9 +506,19 @@ class Portal:
         with self.lock:
             self.job, self.phase, self.uuid, self.ip = None, "done", uuid, ip
 
+    def refresh_wifi(self) -> None:
+        now = {"ssid": "", "ip": ""}
+        if DUAL and self.nm.connected():
+            uuid = self.nm.device()[2]
+            now["ssid"] = self.nm.run("-e", "no", "-g", "802-11-wireless.ssid",
+                                      "connection", "show", "uuid", uuid).strip("\n")
+            now["ip"] = self.nm.run("-g", "IP4.ADDRESS", "device", "show", IFNAME).split("/")[0].strip()
+        with self.lock:
+            self.wifi = now
+
     def reserve_move(self) -> bool:
         with self.lock:
-            if self.phase != "done":
+            if self.phase != "done" or DUAL:
                 return False
             self.phase = "moving"
             return True
@@ -511,7 +527,7 @@ class Portal:
         with self.lock:
             return {"phase": self.phase, "error": self.error, "target": self.target,
                     "ip": self.ip if self.phase in ("done", "moving") else "",
-                    "networks": self.networks, "scanning": self.scanning,
+                    "wifi": self.wifi, "networks": self.networks, "scanning": self.scanning,
                     "app": app_running()}
 
 
@@ -558,7 +574,7 @@ class Handler(BaseHTTPRequestHandler):
             nonce = secrets.token_urlsafe(12)
             page = pathlib.Path(__file__).with_name("setup_page.html").read_text(encoding="utf-8")
             for key, value in {"NONCE": nonce, "TOKEN": self.portal.token,
-                               "AP_SSID": self.portal.ap["ssid"],
+                               "AP_SSID": self.portal.ap["ssid"], "MODE": "dual" if DUAL else "single",
                                "APP_AP": f"http://{AP_IP}:{APP_PORT}/app"}.items():
                 page = page.replace(f"__{key}__", html.escape(value, quote=True))
             self.reply(200, page, nonce)
@@ -691,7 +707,9 @@ def serve(nm: Nm, ap: dict) -> int:
     """AP를 유지하면서 설정 요청을 처리한다. 다른 와이파이로 옮기거나 stop을 받을 때만 끝난다.
 
     새 와이파이는 먼저 붙어 보고 AP로 돌아와 결과와 주소를 알려 준다. AP를 내린 채로는 폰에
-    새 주소를 알려 줄 방법이 없기 때문이다."""
+    새 주소를 알려 줄 방법이 없기 때문이다.
+
+    DUAL이면 AP를 켜 둔 채 wlan0으로 연결하므로 옮길 필요가 없고, stop을 받을 때까지 계속 돈다."""
     portal = Portal(nm, ap)
     handler = type("BoundHandler", (Handler,), {"portal": portal})
     server, next_check = None, 0.0
@@ -706,10 +724,11 @@ def serve(nm: Nm, ap: dict) -> int:
                     return 0    # 0이 아니면 systemd가 다시 실행해 AP를 또 켠다
                 if portal.job:
                     job, reason = portal.job, ""
-                    time.sleep(REPLY_GRACE)
+                    time.sleep(0 if DUAL else REPLY_GRACE)
                     log.info("연결 시도: %r (%s)", portal.target, job.kind)
+                    prev = nm.device()[2] if DUAL and nm.connected() else ""
                     try:
-                        nm.delete_own()
+                        nm.delete_own(ap=not DUAL)
                         if job.uuid:
                             nm.up_saved(job.uuid)
                         else:
@@ -721,6 +740,11 @@ def serve(nm: Nm, ap: dict) -> int:
                         reason = join_error(e)
                     if reason:
                         portal.failed(reason)
+                        if prev:        # 쓰던 와이파이로 되돌린다
+                            try:
+                                nm.up_saved(prev)
+                            except NmError as e:
+                                log.warning("쓰던 와이파이로 돌아가지 못했습니다: %s", e)
                     else:
                         portal.done(uuid, ip)
                     next_check = 0.0
@@ -745,6 +769,7 @@ def serve(nm: Nm, ap: dict) -> int:
                     if server is None:
                         server = Server((AP_IP, PORT), handler)
                         threading.Thread(target=server.serve_forever, daemon=True).start()
+                    portal.refresh_wifi()
                     next_check = time.monotonic() + AP_CHECK_EVERY
             except Stopped:
                 # AP는 끄지 않는다. 접속을 시험하던 중이었으면 AP를 되살리고 끝낸다.
@@ -795,7 +820,7 @@ def start(manual: bool, wait: float, ap_first: bool = False) -> int:
                 if wait_saved(nm, wait):
                     log.info("저장된 와이파이에 연결되어 있습니다. 설정을 켜지 않습니다.")
                     return 0
-            save_state(nm.device()[2] if manual and nm.connected() else "")
+            save_state(nm.device()[2] if manual and not DUAL and nm.connected() else "")
         else:
             log.info("켜 두기로 한 AP를 이어서 켭니다.")
         return serve(nm, ap)

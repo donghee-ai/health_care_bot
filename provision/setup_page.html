@@ -18,7 +18,7 @@ body{min-height:100dvh;font-family:-apple-system,"SF Pro Text",system-ui,"Segoe 
 .topbar{display:flex;align-items:center;gap:8px;padding:14px 2px 18px;font-size:17px;font-weight:700;letter-spacing:-.02em}
 .bot{width:22px;height:22px;border-radius:7px;background:linear-gradient(150deg,var(--move),var(--blue));display:grid;place-items:center}
 .bot::after{content:"";width:8px;height:8px;border-radius:50%;background:#000;box-shadow:0 0 0 2px rgba(255,255,255,.9) inset}
-[hidden]{display:none !important}
+[hidden],[data-mode=dual] .single,[data-mode=single] .dual{display:none !important}
 h1{font-size:25px;font-weight:700;letter-spacing:-.03em;line-height:1.25}
 h1:focus{outline:none}
 .sub{margin-top:7px;font-size:15px;line-height:1.5;color:var(--ink-2)}
@@ -56,7 +56,7 @@ ol li+li{margin-top:10px}
 .addr{color:#64b5ff;font-weight:600;word-break:break-all}
 </style>
 </head>
-<body data-token="__TOKEN__">
+<body data-token="__TOKEN__" data-mode="__MODE__">
 <main class="wrap">
   <div class="topbar"><span class="bot" aria-hidden="true"></span>Health Care Bot</div>
 
@@ -66,11 +66,12 @@ ol li+li{margin-top:10px}
     <p class="alert" id="appOff" hidden>운동 앱이 아직 켜지지 않았습니다. 로봇이 켜진 직후라면 잠시 기다려 주세요.</p>
     <a class="btn go big" id="direct" href="__APP_AP__">바로 운동하기</a>
     <button class="btn big" id="toPick" type="button">다른 와이파이에 연결하기</button>
+    <p class="sub" id="nowWifi" hidden></p>
   </section>
 
   <section id="pick" hidden>
     <h1 tabindex="-1">로봇이 쓸 와이파이를 골라 주세요</h1>
-    <p class="sub">로봇을 껐다 켜면 다시 로봇 와이파이로 시작합니다. 한 번 연결한 곳은 비밀번호 없이 고를 수 있습니다.</p>
+    <p class="sub"><span class="single">로봇을 껐다 켜면 다시 로봇 와이파이로 시작합니다. </span><span class="dual">연결해도 폰은 지금 그대로 쓰면 됩니다. </span>한 번 연결한 곳은 비밀번호 없이 고를 수 있습니다.</p>
     <div class="alert" id="failBox" role="alert" hidden><b id="failTitle"></b><span id="failText"></span></div>
     <div class="card" id="list"></div>
     <div class="row">
@@ -100,8 +101,9 @@ ol li+li{margin-top:10px}
 
   <section id="confirm" hidden>
     <h1 tabindex="-1"><span id="okName"></span>에 연결할까요?</h1>
-    <p class="sub">로봇이 먼저 연결해 보고 돌아와 결과를 알려 줍니다. 1~2분쯤 걸립니다.</p>
-    <div class="card"><ol>
+    <p class="sub dual">로봇 와이파이는 계속 켜져 있고 주소도 바뀌지 않습니다.</p>
+    <p class="sub single">로봇이 먼저 연결해 보고 돌아와 결과를 알려 줍니다. 1~2분쯤 걸립니다.</p>
+    <div class="card single"><ol>
       <li>그동안 로봇 와이파이(__AP_SSID__)가 잠깐 꺼집니다.</li>
       <li>다시 켜지면 폰을 __AP_SSID__에 연결해 주세요. 저절로 연결되는 폰도 있습니다.</li>
       <li>이 화면을 닫지 않으면 결과가 여기에 나옵니다.</li>
@@ -114,20 +116,25 @@ ol li+li{margin-top:10px}
 
   <section id="wait" hidden>
     <h1 tabindex="-1"><span class="target"></span>에 연결해 보고 있습니다</h1>
-    <p class="sub">이 화면을 닫지 말고 기다려 주세요. 1~2분쯤 걸립니다.</p>
-    <div class="card"><ol>
+    <p class="sub dual">보통 10초쯤, 비밀번호가 틀리면 1분쯤 걸립니다.</p>
+    <p class="sub single">이 화면을 닫지 말고 기다려 주세요. 1~2분쯤 걸립니다.</p>
+    <div class="card single"><ol>
       <li>로봇 와이파이(__AP_SSID__)가 꺼졌다가 다시 켜집니다.</li>
       <li>1분이 지나도 그대로면 폰의 와이파이 설정에서 __AP_SSID__를 다시 눌러 주세요.</li>
     </ol></div>
   </section>
 
   <section id="done" hidden>
-    <h1 tabindex="-1">연결되는 것을 확인했습니다</h1>
-    <p class="sub">옮긴 뒤에는 아래 주소로 엽니다. 화면을 캡처해 두면 편합니다.</p>
+    <h1 tabindex="-1" class="dual"><span class="target"></span>에 연결했습니다</h1>
+    <p class="sub dual">폰은 로봇 와이파이에 그대로 두고 쓰면 됩니다. 주소도 그대로입니다.</p>
+    <a class="btn go big dual" href="__APP_AP__">운동 화면 열기</a>
+    <p class="sub dual">같은 와이파이를 쓰는 다른 기기에서는 아래 주소로 엽니다.</p>
+    <h1 tabindex="-1" class="single">연결되는 것을 확인했습니다</h1>
+    <p class="sub single">옮긴 뒤에는 아래 주소로 엽니다. 화면을 캡처해 두면 편합니다.</p>
     <div class="card"><b class="addr url newUrl"></b></div>
     <p class="alert" id="moveErr" role="alert" hidden></p>
-    <button class="btn go" id="move" type="button"><span class="target"></span>&nbsp;와이파이로 옮기기</button>
-    <a class="btn" href="__APP_AP__">옮기지 않고 바로 운동하기</a>
+    <button class="btn go single" id="move" type="button"><span class="target"></span>&nbsp;와이파이로 옮기기</button>
+    <a class="btn single" href="__APP_AP__">옮기지 않고 바로 운동하기</a>
   </section>
 
   <section id="moved" hidden>
@@ -264,10 +271,11 @@ ol li+li{margin-top:10px}
         $("failBox").hidden = !s.error;
         if(s.error){ $("failTitle").textContent = `${s.target}에 연결하지 못했습니다`; $("failText").textContent = s.error; }
         if(s.target) setTargetIfIdle(s);
+        say("nowWifi", s.wifi && s.wifi.ssid ? `지금 ${s.wifi.ssid}에도 연결되어 있습니다. 그 와이파이에서는 http://${s.wifi.ip}:8080/app 으로 엽니다.` : "");
         if(s.phase === "done" && s.ip !== undefined) setUrl(s.ip);
         // 새로 연 화면에서도 지금 단계를 이어서 보여 준다
         if(s.phase === "joining" && (step === "home" || step === "pick")) go("wait");
-        if(s.phase === "done" && (step === "wait" || (step === "home" && !seenDone))){ seenDone = true; go("done"); }
+        if(s.phase === "done" && (step === "wait" || (step === "home" && !seenDone && document.body.dataset.mode === "single"))){ seenDone = true; go("done"); }
         if(s.phase === "ready" && s.error && s.error !== lastError && ["wait","moved","home"].includes(step)) go("pick");
         if(s.phase === "ready") lastError = s.error; else lastError = "";
       }

@@ -42,6 +42,8 @@ def net(ssid, password="", security="WPA2", **kw):
 
 
 class Base(unittest.TestCase):
+    dual = False
+
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, True)
@@ -67,7 +69,7 @@ class Base(unittest.TestCase):
         opts = {"NMCLI": [sys.executable, str(ROOT / "tests/fake_nmcli.py")], "CONFIG_DIR": str(self.cfg),
                 "BOOT_ID": str(self.dir / "boot"), "AP_IP": "127.0.0.1", "AP_PREFIX": 8, "PORT": self.port,
                 "REPLY_GRACE": 0.3, "RETRY_DELAY": 0.1, "TICK": 0.05, "SCAN_GAP": 0, "AP_CHECK_EVERY": 0.5,
-                "JOIN_TIMEOUT": 1}
+                "JOIN_TIMEOUT": 1, "DUAL": self.dual}
         out = open(self.dir / "out.log", "a")
         p = subprocess.Popen([sys.executable, "-c", LAUNCH, str(ROOT / "provision"), json.dumps(opts), *args],
                              env={**os.environ, "FAKE_NM": str(self.dir)}, stdout=out, stderr=out)
@@ -298,6 +300,48 @@ class Flow(Base):
         text += "".join(f.read_text() for f in self.cfg.glob("*") if f.name != "wifi_ap.json")
         for secret in (SECRET, json.dumps(SECRET)[1:-1], "wrongpassword", "querypassword", ap_password):
             self.assertNotIn(secret, text)
+
+
+class Dual(Base):
+    """ap0이 있을 때: AP를 켜 둔 채 wlan0으로 다른 와이파이에 붙는다."""
+    dual = True
+
+    def ap_up(self):
+        w = self.world()
+        return w.get("active_ap") and self.http("/")[0] == 200
+
+    def start(self):
+        p = self.launch("run", "--ap-first")
+        self.until(self.ap_up)
+        return p, self.world()["active_ap"]
+
+    def test_ap_and_address_stay(self):
+        p, ap = self.start()
+        self.assertEqual(self.active(), HOME["name"])           # 쓰던 와이파이를 끊지 않는다
+        self.until(lambda: self.state()["wifi"]["ssid"] == "HOME")
+        self.apply("NEW", SECRET)
+        self.until(lambda: self.state()["phase"] == "done")
+        self.assertTrue(self.active().startswith("hb-wifi-"))
+        self.until(lambda: self.state()["wifi"]["ssid"] == "NEW")
+        self.assertEqual(self.world()["active_ap"], ap)         # AP를 다시 켜지 않았다
+        self.assertEqual(self.post("/api/move", {})[0], 409)
+        self.assertEqual(self.post("/api/apply", {"ssid_hex": b"HOME".hex(), "saved": True})[0], 202)
+        self.until(lambda: self.active() == HOME["name"])
+        self.assertIsNone(p.poll())
+
+    def test_wrong_password_returns_to_previous_wifi(self):
+        _, ap = self.start()
+        self.apply("NEW", "wrongpassword")
+        self.until(lambda: self.state()["error"])
+        self.until(lambda: self.active() == HOME["name"])
+        self.assertEqual(self.world()["active_ap"], ap)
+        self.assertEqual(sorted(self.names()), sorted(["hb-setup", HOME["name"]]))
+
+    def test_stop_keeps_wifi(self):
+        p, _ = self.start()
+        self.assertEqual(self.launch("stop").wait(15), 0)
+        self.assertEqual(p.wait(5), 0)
+        self.assertEqual((self.active(), self.names()), (HOME["name"], [HOME["name"]]))
 
 
 class KeepAp(Base):
