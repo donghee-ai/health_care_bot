@@ -13,19 +13,19 @@ Arduino UNO Q (Qualcomm Dragonwing QRB2210, Quad-core Cortex-A53 + STM32U585) �
 </tr>
 <tr>
 <td width="50%"><img src="docs/assets/squat-counting.gif" alt="스쿼트 카운팅"><br>
-<sub><b>스쿼트</b> — 선 자세 대비 엉덩이 높이 · 카운터 0→3</sub></td>
+<sub><b>스쿼트</b> — 선 자세 대비 엉덩이 높이 · 카운터 0→4</sub></td>
 <td width="50%"><img src="docs/assets/overhead-press.gif" alt="숄더프레스 카운팅"><br>
-<sub><b>숄더프레스</b> — 어깨 올림 각도 60°↔140° · 1→3</sub></td>
+<sub><b>숄더프레스</b> — 어깨 올림 각도 60°↔140° · 4→8</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/assets/lateral-raise.gif" alt="사이드 레터럴 레이즈 카운팅"><br>
-<sub><b>사이드 레터럴 레이즈</b> — 같은 각도 35°↔80° · 0→2</sub></td>
+<sub><b>사이드 레터럴 레이즈</b> — 같은 각도 35°↔80° · 3→8</sub></td>
 <td width="50%"><img src="docs/assets/ptz-tracking.gif" alt="PTZ 자동 추적"><br>
-<sub><b>PTZ 자동 추적</b> — 사람을 따라 짐벌이 팬(배경이 바뀐다) · 프레임 이탈 후 재획득 · <code>EDGE</code>↔<code>IN_FRAME</code></sub></td>
+<sub><b>PTZ 자동 추적</b> — 경비 모드에서 걷는 사람을 따라 짐벌이 돈다(배경이 바뀐다)</sub></td>
 </tr>
 <tr>
-<td colspan="2"><sub>전부 <code>:8080/app</code> 화면녹화이고(2026-12 추적·카운팅 수정 전 버전) <b>배속이 없다</b> — 30 fps 원본에서 4프레임마다 뽑아 7.5 fps로 재생하므로 실제 속도 그대로다.
-화면의 <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b>가 그때 실측값이고, §9의 뷰어 1명 조건과 비슷하다.</sub></td>
+<td colspan="2"><sub>2027-01-01에 로봇 화면(<code>:8080/app</code>)을 녹화해 카메라 영상 부분만 잘랐다. <b>배속은 없다</b>(7.5 fps로 재생).
+이 촬영 중 로봇 로그의 전체 속도는 중앙값 <b>11.2 FPS</b>(10.2~11.8, 사람 1명, 접속 1대)였다. 정확도를 잰 시험은 아니다.</sub></td>
 </tr>
 </table>
 
@@ -51,6 +51,7 @@ Arduino UNO Q (Qualcomm Dragonwing QRB2210, Quad-core Cortex-A53 + STM32U585) �
 | 5 | **웹앱**(`:8080/app`) | 라이브 MJPEG + 카운터 + PTZ 조작 + 텔레메트리 | 실기 동작 |
 | 6 | **경비 모드** | 운동과 분리된 4번째 모드. 전환 즉시 홈 정렬 → 5초 무장 → 사람 감지 시 추적+자동촬영(`captures/`) → 10초 미검출 시 홈 복귀. 웹에서 수동 촬영/사진 갤러리도 가능 | 실기 검증됨 |
 | 7 | **원격 접속**(Tailscale Funnel) | 같은 Wi-Fi가 아니어도 외부에서 `/app` 접속 가능 | 실기 검증됨(§3.2) |
+| 8 | **QR 접속**(로봇 와이파이) | 전원을 켜면 로봇이 와이파이를 띄우고, 켜 둔 채로 주변 와이파이에도 붙는다. 폰 주소가 바뀌지 않는다 ([`docs/10`](docs/10_wifi_setup.md)) | 갤럭시 1대로 확인 |
 
 **종목은 자동 분류하지 않는다.** 세 종목 모두 정면·직립이라 몸 방향으로 구분이 안 되므로
 웹 UI에서 명시 선택한다(`POST /api/mode`). 카운터 3개는 항상 동시에 살아 있어 모드를
@@ -231,7 +232,8 @@ health_care_bot/
 | 09 | [`09_performance_roadmap.md`](docs/09_performance_roadmap.md) | 성능 실측 + 다음 할 일 우선순위 |
 | 10 | [`10_wifi_setup.md`](docs/10_wifi_setup.md) | 키보드 없이 QR로 와이파이 설정 (갤럭시 1대로 확인) |
 | — | [`docs/history/`](docs/history/) · [`docs/issues/`](docs/issues/) | 기록(append-only) — 한 사건 한 파일 |
-| — | [`docs/history/2026-12-30_01`](docs/history/2026-12-30_01_tracking_v3_and_rep_counting.md) | **가장 최신** — 추적 v3, 스쿼트 엉덩이 높이 기준, NPU 계획 정정 |
+| — | [`docs/history/2027-01-01_02`](docs/history/2027-01-01_02_dual_wifi_and_screen_recording.md) | **가장 최신** — 로봇 와이파이와 주변 와이파이 동시 연결, 화면 녹화로 본 횟수 |
+| — | [`docs/history/2026-12-30_01`](docs/history/2026-12-30_01_tracking_v3_and_rep_counting.md) | 추적 v3, 스쿼트 엉덩이 높이 기준, NPU 계획 정정 |
 | — | [`docs/history/2026-09-09_01`](docs/history/2026-09-09_01_repo_clonability_fixed_deploy_ui_committed.md) | 배포 UI를 `web/app/`으로 커밋, Dockerfile CMD·mock_serve 수정 |
 | — | [`docs/history/2026-08-08_01_session_handoff.md`](docs/history/2026-08-08_01_session_handoff.md) | 실기 맥락 — 경비 모드, PTZ 버그 3건, Tailscale 원격접속 |
 | — | [`web/ARCHITECTURE.md`](web/ARCHITECTURE.md) · [`docs/archive/`](docs/archive/) | 웹앱 설계 근거 / 2026년 7월 기획서와 React 시절 가이드(보관) |

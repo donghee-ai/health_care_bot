@@ -15,19 +15,19 @@ PTZ gimbal**, and **serves the mobile web app** — all from the same process.
 </tr>
 <tr>
 <td width="50%"><img src="docs/assets/squat-counting.gif" alt="Squat counting"><br>
-<sub><b>Squat</b> — hip height relative to standing pose · counter 0→3</sub></td>
+<sub><b>Squat</b> — hip height relative to standing pose · counter 0→4</sub></td>
 <td width="50%"><img src="docs/assets/overhead-press.gif" alt="Overhead press counting"><br>
-<sub><b>Overhead press</b> — shoulder elevation 60°↔140° · 1→3</sub></td>
+<sub><b>Overhead press</b> — shoulder elevation 60°↔140° · 4→8</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/assets/lateral-raise.gif" alt="Side lateral raise counting"><br>
-<sub><b>Side lateral raise</b> — same angle, 35°↔80° · 0→2</sub></td>
+<sub><b>Side lateral raise</b> — same angle, 35°↔80° · 3→8</sub></td>
 <td width="50%"><img src="docs/assets/ptz-tracking.gif" alt="PTZ auto-tracking"><br>
-<sub><b>PTZ auto-tracking</b> — the gimbal pans to follow (watch the background change) · reacquires after the subject leaves frame · <code>EDGE</code>↔<code>IN_FRAME</code></sub></td>
+<sub><b>PTZ auto-tracking</b> — in guard mode the gimbal pans to follow a walking person (watch the background change)</sub></td>
 </tr>
 <tr>
-<td colspan="2"><sub>All four are screen recordings of <code>:8080/app</code> with <b>no speed-up</b>, taken before the December 2026 tracking and counting update — every 4th frame of a 30 fps capture, played at 7.5 fps, which is real time.
-The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live measurements from that moment, close to the one-viewer row in §9.</sub></td>
+<td colspan="2"><sub>Recorded on 2027-01-01 from the robot's own <code>:8080/app</code> screen and cropped to the camera view, with <b>no speed-up</b> (played at 7.5 fps).
+During this session the robot log showed a median of <b>11.2 FPS</b> end to end (10.2–11.8, one person, one viewer). These clips are not an accuracy test.</sub></td>
 </tr>
 </table>
 
@@ -53,6 +53,7 @@ The <b>9.7 FPS · 96 ms · 69 °C · CPU 84 %</b> visible on screen are the live
 | 5 | **Web app** (`:8080/app`) | live MJPEG + counters + PTZ control + telemetry | verified on hardware |
 | 6 | **Guard mode** | a fourth mode, separate from exercise. Homes immediately on entry → arms after 5 s → on person detection, tracks and captures automatically (`captures/`) → returns home after 10 s with no detection. Manual capture and a photo gallery are available from the web UI | verified on hardware |
 | 7 | **Remote access** (Tailscale Funnel) | reach `/app` from outside the local Wi-Fi | verified on hardware (§3.2) |
+| 8 | **QR access** (robot Wi-Fi) | The robot starts its own Wi-Fi at power-on and keeps it up while also joining a nearby network, so the phone address never changes ([`docs/10`](docs/10_wifi_setup.md)) | Checked on one Galaxy phone |
 
 **Exercises are not classified automatically.** All three are performed facing the camera
 while standing, so body orientation cannot separate them — you pick the exercise in the web
