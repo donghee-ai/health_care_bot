@@ -50,7 +50,7 @@
 
 ## 관련
 
-- [`web/DESIGN.md`](../../web/DESIGN.md) §2에 남은 후보 CALM + 삭제 시안
+- [`web/DESIGN.md`](../archive/web_design.md) §2에 남은 후보 CALM + 삭제 시안
   3종(참고)·백업 경로 정리
 - 되돌리기: `backup/web_2026-07-20_pre_redesign/src/versions/` 에서 폴더와
   `fonts.css`·폰트 파일을 가져오면 됨

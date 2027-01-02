@@ -244,3 +244,5 @@ py -3.14 scripts/test_st3215_serial.py --port COM9 --id 1 read
 - 캘리브레이션·실측 경위: [`history/2026-07-17_01`](history/2026-07-17_01_yaw_pitch_center_calibration_completed.md) ·
   [`history/2026-07-17_02`](history/2026-07-17_02_yaw_pitch_range_of_motion_measured.md) ·
   [`history/2026-07-16_01`](history/2026-07-16_01_st3215_bench_test_tool_and_daisy_chain_verification.md)
+
+> **회전 속도는 569 tick/s(약 50°/s)로 고정한다.** 손가락 끼임을 막는 값이라 추적 중에도 올리지 않는다.

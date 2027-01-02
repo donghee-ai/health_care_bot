@@ -1,8 +1,11 @@
 # Health Care Bot Live — 아키텍처 & 설계 근거
 
+> **보관 문서.** React 시안 기준으로 쓴 글이다. 그 코드(`web/src/`)는 2027-01-02에 뺐고 커밋 `1310bf9`에서 볼 수 있다.
+> 현재 화면은 [`05`](../05_web_ui_fluid.md).
+
 이 문서는 "무엇을 만들었나"가 아니라 **"왜 이렇게 만들었나"**를 남긴다. 구현
-상세와 실행 방법은 [`APP_GUIDE.md`](../docs/archive/APP_GUIDE.md), 기획 원안은
-[`APP_PLAN.md`](../docs/archive/APP_PLAN.md) / [`health_care_bot_mvp_screen_plan.md`](../docs/archive/health_care_bot_mvp_screen_plan.md)
+상세와 실행 방법은 [`APP_GUIDE.md`](APP_GUIDE.md), 기획 원안은
+[`APP_PLAN.md`](APP_PLAN.md) / [`health_care_bot_mvp_screen_plan.md`](health_care_bot_mvp_screen_plan.md)
 참고.
 
 ## 1. 전체 데이터 흐름
@@ -99,7 +102,7 @@
 
 > 이전에는 `:root`의 CSS 변수를 치환하는 단일 테마 시스템이었다
 > (`index.css` + `hooks/useTheme.ts`). 2026-07-20 재설계에서 이 구조를
-> 버렸다. 설계 근거 전체는 [`DESIGN.md`](./DESIGN.md).
+> 버렸다. 설계 근거 전체는 [`DESIGN.md`](web_design.md).
 
 변수 치환은 **같은 레이아웃에 색만 바꿀 때** 유지보수 비용이 0에 가깝다.
 하지만 이번 요구는 "완전히 다른 느낌의 시안 4개"였고, 그건 색 문제가
@@ -134,7 +137,7 @@ Pretendard 원본 2.0MB는 "QR 스캔 후 3초"(§2) 목표와 충돌해서,
 두부(□)가 원천적으로 불가능하다. 실측 226~346 KB / 3~4 요청.
 
 코드포인트 순으로만 쪼갰다가 실패한 기록:
-[`docs/issues/2026-07-20_01`](../docs/issues/2026-07-20_01_unicode_range_chunking_by_codepoint_is_useless.md)
+[`docs/issues/2026-07-20_01`](../issues/2026-07-20_01_unicode_range_chunking_by_codepoint_is_useless.md)
 
 ## 8. 왜 캡처 스레드를 분리했는가 — 지연(latency)과 처리량(FPS)은 다른 문제
 
@@ -179,8 +182,8 @@ Pretendard 원본 2.0MB는 "QR 스캔 후 3초"(§2) 목표와 충돌해서,
 
 ## 10. 관련 문서
 
-- **디자인 시안 4종 & 서체·색 결정 근거: [`DESIGN.md`](./DESIGN.md)**
-- 실행 방법: [`APP_GUIDE.md`](../docs/archive/APP_GUIDE.md)
-- 기획 원안: [`APP_PLAN.md`](../docs/archive/APP_PLAN.md), [`health_care_bot_mvp_screen_plan.md`](../docs/archive/health_care_bot_mvp_screen_plan.md)
-- 로봇 본체 아키텍처(추론 루프/PTZ 하드웨어): [`README.md`](../README.md)
-- 의사결정 히스토리: [`docs/history/`](../docs/history/)
+- **디자인 시안 4종 & 서체·색 결정 근거: [`DESIGN.md`](web_design.md)**
+- 실행 방법: [`APP_GUIDE.md`](APP_GUIDE.md)
+- 기획 원안: [`APP_PLAN.md`](APP_PLAN.md), [`health_care_bot_mvp_screen_plan.md`](health_care_bot_mvp_screen_plan.md)
+- 로봇 본체 아키텍처(추론 루프/PTZ 하드웨어): [`README.md`](../../README.md)
+- 의사결정 히스토리: [`docs/history/`](../history/)

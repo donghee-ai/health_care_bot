@@ -41,7 +41,7 @@
 - **폰트 self-host**: Pretendard 2.0MB를 `web/scripts/subset_pretendard.py`로 unicode-range
   46조각화 (`web/public/fonts/pretendard/`). 원본은 `web/fonts-src/`(served 아님).
   한국어 문구 크게 바꾸면 재실행: `cd web && python scripts/subset_pretendard.py`.
-- 설계 근거 문서: [`web/DESIGN.md`](../../web/DESIGN.md). (아직 CALM 위주라 PULSE/AURORA 미반영 — **갱신 필요**.)
+- 설계 근거 문서: [`web/DESIGN.md`](../archive/web_design.md). (아직 CALM 위주라 PULSE/AURORA 미반영 — **갱신 필요**.)
 
 ### 미결정 (웹)
 - **시안 확정** — 5종 중 무엇을 최종으로? (또는 계속 후보 병존)

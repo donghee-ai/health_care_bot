@@ -67,7 +67,6 @@ UNO Q는 듀얼브레인(A53 Linux + STM32U585 MCU)이지만 **MCU를 런타임�
 UNO Q에 물려 쓰고 있어서, 서보 버스 어댑터도 같은 허브에 꽂아 Linux가 pyserial로
 직접 구동한다. MCU 경유가 왜 이 용도로 더 나쁜 선택인지(Router Bridge와 UART가
 겹침)는 [`09_performance_roadmap.md`](09_performance_roadmap.md) §6 참고.
-`ptz/sketch/health_care_ptz.ino`는 그 시절(MCU 경유 설계) 유물로 런타임 경로에 없다.
 
 ### 2-3. 단일 컨테이너 / 단일 프로세스
 
@@ -146,13 +145,9 @@ health_care_bot/
 │   ├── app_state.py       세션 상태 + 운영자 PIN 제어권 lock + 경비 모드 상태
 │   └── guard_capture.py   경비 모드: 사람 감지 판정 + JPEG 저장 + 로그
 ├── web/app/index.html     ★ /app으로 서빙되는 애플 "Fluid" 정적 페이지 — **확정 UI**(커밋됨)
-├── web/src/               Vite+React 시안 6종 — **보관 계층, 서빙 안 함**
-├── web/dist/              Vite 빌드 산출물 — gitignore, 없어도 /app은 뜬다
-├── design_demos/          독립 HTML 시안 2종 (Fluid 원본 / Field Optics)
 ├── docker/                Dockerfile · requirements.txt · run.sh
 ├── models/                movenet_thunder_int8.tflite (7.1 MB, git 포함)
 ├── scripts/               벤치·도구 (런타임 아님)
-├── ptz/sketch/            MCU 스케치 — 현재 미사용
 ├── 3d_model/              짐벌 하우징 3D 모델 (STEP/STL + 생성 스크립트)
 ├── captures/              경비 모드 촬영 산출물 (jpg + guard_log.jsonl) — gitignore
 ├── tests/                 추적·카운터 가상 시험 + 실기 기록 재생
@@ -195,11 +190,11 @@ health_care_bot/
 
 | 문서 | 상태 |
 |---|---|
-| [`../web/ARCHITECTURE.md`](../web/ARCHITECTURE.md) | 웹 설계 근거(왜 PWA·왜 폴링·왜 PIN). 유효 |
-| [`../web/DESIGN.md`](../web/DESIGN.md) | 보관된 React 계층의 시안·서체·색 근거. **07-21 기준, 갱신 안 함** |
+| [`archive/web_architecture.md`](archive/web_architecture.md) | 웹 설계 근거(왜 폴링·왜 PIN). React 시절에 쓴 글 |
+| [`archive/web_design.md`](archive/web_design.md) | 2027-01-02에 뺀 React 시안의 시안·서체·색 근거. **07-21 기준, 갱신 안 함** |
 | [`archive/`](archive/) | 초기 기획서 2개와 React 시절 실행 가이드. `--mode auto`·푸시업 등 **낡은 서술 있음. 갱신 안 함** |
 
-두 문서 모두 **보관물**이다. 현재 UI 기준은 [`05_web_ui_fluid.md`](05_web_ui_fluid.md) 하나다.
+모두 **보관물**이다. 현재 UI 기준은 [`05_web_ui_fluid.md`](05_web_ui_fluid.md) 하나다.
 
 ## 7. 문서 규칙
 

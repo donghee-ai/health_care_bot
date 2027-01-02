@@ -265,16 +265,13 @@ scp web/app/index.html arduino@192.168.0.50:~/health_care_bot/web/app/index.html
 
 `http_server`가 매 요청마다 디스크에서 읽으므로 **컨테이너 재시작이 필요 없다.**
 
-> **`npm run build`는 더 이상 `/app`을 덮지 않는다**(2026-09-09). 서버가
-> `web/app` → `web/dist` 순으로 찾기 때문이다. [`05_web_ui_fluid.md`](05_web_ui_fluid.md) §9-1.
-
 ## 7. 프론트만 따로 개발할 때
 
 **확정 UI인 Fluid는 빌드가 없다.** `web/app/index.html` 한 파일을 고치는 것이 전부이고,
 가장 빠른 확인 경로는 실기에 올려 브라우저를 새로고침하는 것이다(§6 — 컨테이너 재시작 불필요).
 
 로봇 없이 UI만 보려면 목업 백엔드를 쓴다. `mock_serve.py`는 `/app`도 같이 서빙하므로
-**React 없이 Fluid를 그대로 열 수 있다**:
+**Fluid를 그대로 열 수 있다**:
 
 ```bash
 python scripts/mock_serve.py     # http://localhost:8090/app  ← Fluid가 그대로 뜬다. 이번 실행의 PIN을 출력한다
@@ -283,15 +280,6 @@ python scripts/mock_serve.py --freeze-at 15 --leave-at 60    # 카메라 멈춤�
 
 > `mock_serve.py`는 2026-07-26 pushup 제거 이후 `PushupCounter`를 import해 실행 즉시
 > `ImportError`가 났었다. **2026-09-09에 현재 카운터 3종으로 고쳤고 기동을 확인했다.**
-
-**보관된 React 계층**(`web/src/`)을 볼 때만 Vite를 쓴다. 이건 정상 작업 흐름이 아니다:
-
-```bash
-cd web && VITE_BACKEND_URL=http://localhost:8090 npm run dev   # http://localhost:5173
-```
-
-`npm run build`의 산출물은 `web/dist/`이고 `/app/assets/*`로만 노출된다. 확정 UI인
-`web/app/index.html`은 건드리지 않는다. [`05_web_ui_fluid.md`](05_web_ui_fluid.md) §9-1.
 
 ## 8. 원격 접속 — 같은 Wi-Fi가 아닐 때 (Tailscale Funnel)
 
@@ -347,3 +335,26 @@ rm ~/health_care_bot/captures/*.jpg          # 사진만 비우기 (로그는 �
 - [ ] 새로 밟은 함정이 있으면 `docs/issues/`에 한 파일로 추가
 - [ ] Funnel을 켰으면 `sudo tailscale funnel --https=443 off` (§8)
 - [ ] 경비 모드를 썼으면 `captures/` 정리 여부 판단 (§9)
+
+## 11. 자주 쓰는 실행 옵션
+
+전체는 `python3 src/main.py --help`. PTZ 값의 의미와 조정법은 [`03`](03_algorithm_ptz_tracking.md) §11.
+
+| 플래그 | 기본 | 의미 |
+|---|---|---|
+| `--mode` | `squat` | `squat` / `overhead` / `lateral` / `guard`. 웹 `/api/mode`로 실시간 변경됨 |
+| `--camera` | `0` | `/dev/videoN` 인덱스 |
+| `--serial` | (없음) | 서보 버스 포트. **미지정 시 PTZ disabled**로 degrade |
+| `--pitch-sign` / `--yaw-sign` | `-1` / `1` | 짐벌 재조립 후 방향 반전 보정 (2026-08-06 확정값). `docker/run.sh`는 `PITCH_SIGN`/`YAW_SIGN` 환경변수로 노출 |
+| `--serve` | `0` | HTTP 포트 (0 = 비활성) |
+| `--conf` | `0.3` | keypoint confidence 임계 |
+| `--side` | `better` | 좌/우 각도 선택: 둘 다 보이면 평균, 한쪽만 보이면 그쪽 |
+| `--squat-down-th` / `--squat-up-th` | 110 / 140 | 110은 앉음 임계의 상한. 실제 판정은 선 자세에 맞춰 자동 보정하며 140은 표시용 |
+| `--overhead-down-th` / `--overhead-up-th` | 60 / 140 | 숄더프레스 임계 |
+| `--lateral-down-th` / `--lateral-up-th` | 35 / 80 | 레터럴 임계 |
+| `--min-dwell-ms` | `200` | 상태 전환 후 최소 유지 시간 |
+| `--auto-reset-s` | `30` | 사람이 이만큼(초) 안 보이면 횟수 자동 초기화. 0=끄기. `run.sh`는 `AUTO_RESET_S` |
+| `--camera-timeout` | `30` | 카메라 프레임이 이만큼(초) 없으면 종료 코드 3으로 끝냄 |
+| `--idle-skip-draw` | off | 스트림 뷰어 0명이면 그리기+인코딩 skip (연산 집중 모드) |
+| `--pitch-target-y` / `--pitch-deadzone` | 0.62 / 0.20 | 하체(스쿼트) 프레이밍 |
+| `--frame-out-grace` | `15` | 미검출 N프레임 후 LOST 표시 |

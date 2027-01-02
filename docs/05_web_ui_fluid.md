@@ -4,12 +4,12 @@
 화면 구성, 서버와 주고받는 값, 조작 경로, 배포 방법, 함정을 담습니다.
 
 - 서버 쪽 API 계약·스키마: [`02_http_api_and_stats.md`](02_http_api_and_stats.md)
-- 상위 설계 근거(왜 PWA·왜 폴링·왜 PIN): [`../web/ARCHITECTURE.md`](../web/ARCHITECTURE.md)
+- 상위 설계 근거(왜 폴링·왜 PIN): [`archive/web_architecture.md`](archive/web_architecture.md)
 
 ## 0. 가장 먼저 알아야 할 것
 
 **Fluid가 이 로봇의 확정 UI다** (2026-09-08 확정). 후보가 아니라 고정이고, 웹 작업은
-전부 이 파일에서 한다. `web/src/`의 React 계층은 **보관 상태**이며 되살릴 계획이 없다.
+전부 이 파일에서 한다. 7월의 React 시안과 HTML 시안은 2027-01-02에 뺐다(커밋 `1310bf9`에서 볼 수 있다).
 
 **`/app`은 React 앱이 아니다.** 자체 포함(self-contained) 정적 HTML **파일 하나**다.
 CSS·JS·QR SVG가 전부 그 안에 인라인되어 있고, 빌드 단계도 의존성도 없다.
@@ -17,20 +17,6 @@ CSS·JS·QR SVG가 전부 그 안에 인라인되어 있고, 빌드 단계도 �
 ```
 web/app/index.html   ← 이 파일 하나가 /app 이다  (약 48 KB, <title>Health Care Bot — Fluid</title>)
 ```
-
-`web/src/`의 Vite+React 코드베이스는 **서빙되지 않는 보관 계층**이고, 그 빌드 산출물은
-`web/dist/`(gitignore)에 떨어진다. 서버는 `web/app` → `web/dist` 순으로 찾으므로
-**`npm run build`를 돌려도 `/app`은 Fluid 그대로다**(§9-1).
-
-| 경로 | 정체 |
-|---|---|
-| `web/app/index.html` | **현재 `/app`** — Fluid (배포본, 유일한 최신본, **커밋됨**) |
-| `design_demos/live_apple-design.html` | Fluid 초기 원본 — **2026-07-26에서 멈춰 있다(§9)** |
-| `web/dist/` | React 시안 빌드 산출물 — gitignore. `/app/assets/*`로만 노출 |
-| `design_demos/live_frontend-design.html` | 다른 시안 "Field Optics" (서빙 안 함) |
-
-> ⚠️ **`design_demos/live_apple-design.html`는 더 이상 작업본이 아니다.** 경비 모드 UI·QR
-> 생성기·`location.origin` 수정이 전부 빠진 옛 버전이다. 되돌리기용으로 쓰면 안 된다(§9).
 
 접속: `http://192.168.0.50:8080/app` — 뷰어·운영자 구분 없이 **접속하면 바로 조작 가능**
 (§4).
@@ -201,18 +187,6 @@ catch(err){ /* one bad frame must never freeze the live loop */ }
 
 **배포본이자 유일한 최신본은 `web/app/index.html` 하나다. 여기를 직접 고친다.**
 
-> 2026-09-09 이전에는 `web/dist/index.html`이었다. `dist`가 gitignore 대상이라
-> **클론하면 `/app`이 503**이 되는 문제가 있어 커밋되는 `web/app/`으로 옮겼다.
-> 서버는 `web/app` → `web/dist` 순으로 찾으므로 아직 옮기지 않은 디바이스도 그대로 뜬다.
-
-`design_demos/live_apple-design.html`은 한때 작업본이었지만 **2026-07-26 이후 갱신이
-끊겼다.** 두 파일은 더 이상 같지 않다:
-
-| 파일 | 크기 | 최종 | 경비 모드 UI |
-|---|---|---|---|
-| `web/app/index.html` | 49,022 B | 2026-08-08 | **있음** |
-| `design_demos/live_apple-design.html` | 32,358 B | 2026-07-26 | **없음** |
-
 JS가 전부 인라인이라 빌드가 없는 대신 **문법 오류를 잡아줄 단계도 없다.** 배포 전에
 `<script>` 블록만 임시 파일로 떼어 `node --check`로 확인하거나(과거 세션의 검증 방식),
 최소한 브라우저 콘솔을 한 번 열어볼 것.
@@ -227,39 +201,19 @@ scp web/app/index.html arduino@192.168.0.50:~/health_care_bot/web/app/index.html
 `http_server`가 **매 요청마다 디스크에서 읽으므로 컨테이너 재시작이 필요 없다.** 브라우저
 새로고침만으로 반영된다(`.html`은 `Cache-Control: no-store`).
 
-### 9-1. `npm run build`는 더 이상 이 페이지를 덮지 않는다
-
-예전에는 배포본이 Vite 빌드의 산출물 경로(`web/dist/index.html`)에 있어서, React 쪽을
-빌드하면 **Fluid가 stock React 앱으로 교체됐다.** 배포본을 `web/app/`으로 분리하고 서버가
-`web/app`을 먼저 보게 하면서 이 함정은 사라졌다 — 빌드해도 `/app`은 Fluid 그대로다.
-
-> 🚨 **`cp design_demos/live_apple-design.html web/app/index.html`을 실행하지 말 것.**
-> 경비 모드 UI·QR 생성기·`location.origin` 수정이 통째로 롤백된다. Fluid를 되돌려야 하면
-> git 기록에서 꺼낸다(`backup/`은 2026-12-30에 제거, 커밋 `eb7311c`에 남아 있음).
-
-**정상 작업 흐름에 `npm run build`는 여전히 없다.** Fluid는 빌드 없이 파일만 고쳐 올리면
-된다(§9). 빌드는 React 시안(`web/src/`)을 다시 볼 때만 필요하고, 그 산출물은
-`/app/assets/*`로만 노출된다.
+Fluid를 되돌려야 하면 git 기록에서 꺼낸다.
 
 ## 10. 함정
 
 | 함정 | 내용 |
 |---|---|
 | **폰만 접속 안 됨** | `ERR_ADDRESS_UNREACHABLE`는 서버 문제가 **아니다** — 폰의 랜덤 MAC이 원인. 진단 순서는 [`08_troubleshooting.md`](08_troubleshooting.md) §2 |
-| **`npm run build`** | §9-1 — 예전엔 Fluid를 덮었다. `web/app/` 분리로 해소(2026-09-09) |
 | **CDN 금지** | 로봇은 LAN 전용이라 외부 폰트/스크립트 CDN에 못 나간다. Fluid는 시스템 폰트만 쓰므로 안전 |
-| **`dist` push 중첩** | remote `web/dist`가 있는 채로 `adb push`하면 `dist/dist/`로 중첩된다. `rm -rf` 먼저 |
 | 스트림만 안 보임 | `--idle-skip-draw`로 실행 중이고 뷰어가 0명이었다면 첫 JPEG가 늦게 뜬다 |
 
 ## 11. 관련 문서
 
 - 서버 API·스키마: [`02_http_api_and_stats.md`](02_http_api_and_stats.md)
-- 상위 설계 근거: [`../web/ARCHITECTURE.md`](../web/ARCHITECTURE.md)
+- 상위 설계 근거: [`archive/web_architecture.md`](archive/web_architecture.md)
 - Fluid 제작 경위: [`history/2026-07-26_01`](history/2026-07-26_01_apple_design_ui_live_and_8080_unify.md)
 - 종목 3버튼이 생긴 경위: [`history/2026-07-26_02`](history/2026-07-26_02_pushup_removed_overhead_lateral_added.md)
-
-> **보관 계층 안내** — React 시안 6종(`registry.ts` 기준 `calm` · `rehab` · `session` ·
-> `pulse` · `aurora` · `core`)과 서체·색 결정 근거는 [`../web/DESIGN.md`](../web/DESIGN.md)에
-> 있다. 그 문서는 07-21 기준이라 "CALM 1종"으로 서술돼 오래됐고, `registry.ts` 주석도
-> "CALM은 확정 UI가 아니라 검토 중인 후보"라고 적혀 있는데 **이 전제는 폐기됐다** —
-> 확정 UI는 Fluid다. 두 문서 모두 갱신되지 않은 보관물로만 취급할 것.

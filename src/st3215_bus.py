@@ -1,8 +1,7 @@
 """ST3215 시리얼 버스 서보 프로토콜 - 공용 저수준 드라이버.
 scripts/test_st3215_serial.py(벤치 테스트)와 scripts/calibrate_st3215.py
 (캘리브레이션)가 공유하는 모듈. Feetech SCS/STS 프로토콜을 pyserial로 직접
-구현 (ptz/sketch/health_care_ptz.ino 의 st.Ping/st.WritePosEx 와 동일한
-레지스터 주소 사용).
+구현.
 
 레지스터 주소/부호비트는 huggingface/lerobot의 feetech 구현
 (src/lerobot/motors/feetech/{feetech.py,tables.py})으로 검증됨:
@@ -130,7 +129,7 @@ def write_byte(ser: serial.Serial, servo_id: int, addr: int, value: int):
 
 
 def write_pos_ex(ser: serial.Serial, servo_id: int, deg: float, speed: int = 569, acc: int = 20):
-    """health_care_ptz.ino 의 BUS_SPEED(≈569 tick/s, STEP_DELAY 20ms/° 환산)와 동일 기본값."""
+    """기본 속도 569 tick/s(20ms/° 환산)는 손가락 끼임을 막는 안전값."""
     tick = max(0, min(4095, round(deg * TICKS_PER_DEG)))
     params = [
         acc,

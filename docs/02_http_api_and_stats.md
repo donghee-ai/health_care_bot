@@ -13,7 +13,7 @@
 GET  /                → 디버그 index (스트림 + stats 원본)
 GET  /stream.mjpg     → multipart MJPEG 라이브 스트림
 GET  /stats.json      → 전체 상태 (§3)
-GET  /app, /app/*     → web/dist 정적 서빙 (SPA 폴백)
+GET  /app, /app/*     → web/app 정적 서빙 (SPA 폴백)
 GET  /api/guard/captures  → 최근 촬영 목록      GET /captures/<file> → JPEG
 
 POST /api/control/claim | heartbeat | release     제어권
@@ -224,17 +224,13 @@ idle ──start──> running ──pause──> paused ──resume──> ru
 ## 5. `/app` 정적 서빙
 
 ```
-/app/<rel>  →  web/app/<rel>        (1순위 - 커밋된 배포본)
-            →  web/dist/<rel>       (2순위 - Vite 빌드 산출물, 있을 때만)
+/app/<rel>  →  web/app/<rel>
             →  index.html 폴백 = SPA
 ```
 
-- **`web/app`이 먼저다.** 배포 UI(`web/app/index.html`)는 리포에 커밋되어 있으므로
-  clone 직후 빌드 없이 `/app`이 뜬다. `npm run build`가 `web/dist/index.html`을
-  stock React로 덮어써도 `/app`이 보여주는 화면은 바뀌지 않는다.
-- `web/dist`는 React 시안 자산(`/app/assets/*`)용 폴백으로만 남는다. 없어도 무방.
+- 배포 UI(`web/app/index.html`)는 리포에 커밋되어 있으므로 clone 직후 빌드 없이 `/app`이 뜬다.
 - `resolve()` + `relative_to()`로 **경로 탈출을 차단**한다(위반 시 403).
-- 둘 다 `index.html`이 없을 때만 `503 {"error": "web_not_built", ...}`.
+- `web/app/index.html`이 없을 때만 `503 {"error": "web_not_built", ...}`.
 - `.html`은 `Cache-Control: no-store` → **컨테이너 재시작 없이** 파일만 갱신하면 반영된다.
 
 ## 6. 보안 모델 (한계를 분명히)
@@ -245,6 +241,6 @@ idle ──start──> running ──pause──> paused ──resume──> ru
 - **영상과 `stats.json`은 여전히 누구나 본다.** 경비 모드의 실시간 영상도 마찬가지다.
 - 횟수 초기화와 종목 변경은 같은 와이파이의 누구나 할 수 있다. 의도한 동작이다.
 - **기본 전제는 로컬 LAN 전용이다.**
-- **예외: Tailscale Funnel**(`README.md` §3.2)을 켜면 이 서버가 그대로 공개 인터넷에
+- **예외: Tailscale Funnel**([`07`](07_runbook.md) §8)을 켜면 이 서버가 그대로 공개 인터넷에
   노출된다. 영상, 종목 변경, 초기화가 인터넷의 누구에게나 열리는 것이므로, **보여줄 때만
   켜고 끝나면 반드시 끈다**(`sudo tailscale funnel --https=443 off`).

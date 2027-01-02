@@ -57,6 +57,8 @@
 > 랜덤 MAC 끄기"를 먼저 안내할 것.
 > 상세: [`issues/2026-07-26_01`](issues/2026-07-26_01_mobile_web_access_fails_random_mac.md)
 
+> PC만 되고 폰은 안 되면 PC가 유선으로 나가는지부터 본다(`Find-NetRoute`). 유선이면 무선 기기 간 차단을 겪지 않아 비교가 안 된다.
+
 ## 3. USB · 장치 인식
 
 | 함정 | 요약 |
@@ -114,7 +116,8 @@ Bus 001 Device 004: ID 1a86:55d3 QinHeng Electronics USB Single Serial
 | **Git Bash로 adb push** | MSYS가 리모트 경로를 Windows 경로로 변환해 **조용히 실패**한다. **PowerShell로** → [`issues/2026-07-11_01`](issues/2026-07-11_01_adb_push_msys_path_mangling.md) |
 | **디렉토리 push 전 remote `rm -rf`** | remote 경로가 이미 있으면 `src/src/`·`dist/dist/`로 중첩된다. 구버전이 서빙돼 "반영 안 됨"으로 보임 → [`issues/2026-07-11_02`](issues/2026-07-11_02_adb_push_directory_nests_when_remote_exists.md) |
 | push 로그를 믿지 말 것 | `md5sum`으로 대조 |
-| ~~**`npm run build`가 Fluid를 덮는다**~~ | **해소(2026-09-09)** — 배포본이 `web/app/`으로 분리됐고 서버가 `web/app` → `web/dist` 순으로 찾는다 → [`05`](05_web_ui_fluid.md) §9-1 |
+| Docker 이미지가 ROOT를 채움 | 재빌드를 반복하면 옛 레이어가 `/var/lib/docker`에 쌓인다. 목록을 확인한 뒤 `docker image prune -a`(다른 프로젝트 이미지도 지워질 수 있다) |
+| tty 없는 세션에서 `run.sh`가 바로 종료 | `-it` 고정 때문이었다. 지금은 tty가 있을 때만 붙인다 → [`history/2026-08-08_01`](history/2026-08-08_01_session_handoff.md) §3 |
 | **SSH 세션 안에서 PC 명령** | PowerShell 문법을 붙여넣으면 bash `syntax error`. 더 나쁜 건 `ssh`를 또 실행해 **자기 자신에게 재접속**하는 것. 프롬프트를 먼저 볼 것 |
 | **PowerShell 파이프로 `authorized_keys` 등록 금지** | PS 5.1이 CRLF/BOM을 섞어 키가 조용히 깨진다. 디바이스 셸에서 `echo '<pubkey>' >> ~/.ssh/authorized_keys` |
 | `pkill -f "http.server ..."` | 패턴이 **자기 셸까지 매칭**해 SSH 세션이 끊긴다(exit 255). PID로 kill하거나 bracket 트릭 |

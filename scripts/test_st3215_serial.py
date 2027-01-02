@@ -1,6 +1,6 @@
 """ST3215 단독 시험 스크립트 - USB-TTL 어댑터로 PC에 직결한 서보 벤치 테스트.
-Arduino(health_care_ptz.ino)를 거치지 않고 PC가 직접 서보 버스 프로토콜을
-말한다. 프로토콜 저수준 구현은 scripts/st3215_bus.py 공용 모듈 참고.
+Arduino를 거치지 않고 PC가 직접 서보 버스 프로토콜을
+말한다. 프로토콜 저수준 구현은 src/st3215_bus.py 공용 모듈 참고.
 
 캘리브레이션(현재 위치를 중앙으로 재정의)은 이 스크립트가 아니라
 scripts/calibrate_st3215.py 로 분리돼 있음 - 순수 동작 테스트(ping/read/

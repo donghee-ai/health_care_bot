@@ -5,7 +5,7 @@
 `APP_PLAN.md`(및 화면 분리형 개정판) 기반으로 만든 모바일 웹 앱(PWA)의 실행
 방법과 코드 구조를 정리한 문서. 로봇 자체(추론 루프, PTZ 하드웨어)는
 `README.md`를 참고하고, 본 문서는 **웹 앱 계층**(`web/` + `src/`에 추가된
-API)만 다룬다. "왜 이렇게 만들었나"는 [`web/ARCHITECTURE.md`](../../web/ARCHITECTURE.md),
+API)만 다룬다. "왜 이렇게 만들었나"는 [`web/ARCHITECTURE.md`](web_architecture.md),
 의사결정/이슈 히스토리는 [`docs/history/`](../history) ·
 [`docs/issues/`](../issues) 참고.
 

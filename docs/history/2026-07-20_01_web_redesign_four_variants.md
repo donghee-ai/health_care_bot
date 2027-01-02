@@ -33,7 +33,7 @@ health_care_bot/backup/web_2026-07-20_pre_redesign/
 | CALM | 숨쉬는 코치 | `#eef2ef` | 딥그린 `#0f4c3a` | Gabarito |
 
 전환: `/app?ui=<id>`, 화면 내 버튼, 키보드 `1`~`4`.
-상세 설계 근거는 [`web/DESIGN.md`](../../web/DESIGN.md).
+상세 설계 근거는 [`web/DESIGN.md`](../archive/web_design.md).
 
 ## 리서치 방법
 

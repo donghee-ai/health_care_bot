@@ -4,7 +4,7 @@
   GET  /            → 디버그 index HTML
   GET  /stream.mjpg → multipart MJPEG
   GET  /stats.json  → 최신 상태 JSON (app 상태 포함)
-  GET  /app/*       → 정적 웹앱 서빙 (web/app 우선, 없으면 web/dist 폴백)
+  GET  /app/*       → 정적 웹앱 서빙 (web/app)
   POST /api/*       → PTZ/세션/제어권 API (APP_PLAN.md §9 데이터 계약)
 
 로컬 네트워크 전용 - 공개 인터넷 노출 금지.
@@ -47,11 +47,8 @@ _workout = None
 _avg_fps_fn = None
 
 _WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
-# 서빙 우선순위: web/app (커밋된 배포본 - 자체포함 Fluid 정적 페이지)
-#            -> web/dist (Vite 빌드 산출물, gitignore 대상 - 있을 때만)
-# web/app이 먼저인 이유: `npm run build`가 dist/index.html을 stock React로
-# 덮어써도 배포 UI가 바뀌지 않는다. clone 직후에도 빌드 없이 /app이 뜬다.
-_WEB_DIRS = (_WEB_ROOT / "app", _WEB_ROOT / "dist")
+# 커밋된 배포본(자체포함 Fluid 정적 페이지). clone 직후 빌드 없이 /app이 뜬다.
+_WEB_DIRS = (_WEB_ROOT / "app",)
 
 
 def init_app(ptz=None, workout=None, avg_fps_fn=None):
@@ -264,7 +261,7 @@ def _resolve_static(rel: str):
 
 
 def _serve_static(handler, url_path: str):
-    """`/app` 이하를 web/app -> web/dist 순으로 서빙. 없으면 index.html 폴백 (SPA)."""
+    """`/app` 이하를 web/app에서 서빙. 없으면 index.html 폴백 (SPA)."""
     rel = url_path[len('/app'):].lstrip('/')
     if not rel:
         rel = 'index.html'
@@ -279,8 +276,7 @@ def _serve_static(handler, url_path: str):
         _send_json(handler, 503, {
             "ok": False,
             "error": "web_not_built",
-            "hint": "web/app/index.html 이 있어야 한다 (리포에 커밋되어 있음). "
-                    "React 시안을 서빙하려면 cd web && npm install && npm run build",
+            "hint": "web/app/index.html 이 있어야 한다 (리포에 커밋되어 있음).",
         })
         return
     ctype = mimetypes.guess_type(str(candidate))[0] or 'application/octet-stream'
