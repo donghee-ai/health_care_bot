@@ -69,7 +69,7 @@ The QRB2210 has no NPU. The on-chip GPU has not been measured yet. More numbers 
 
 ## Limits
 
-- Lifting a leg can count as a squat, and a rep can be missed if the arms are not lowered enough. Accuracy across several people has not been measured.
+- Whether a rep is recognized can depend on the camera angle. Accuracy across several people has not been measured.
 - Tracking struggles when a person moves at 45°/s or faster (simulation).
 - It does not judge exercise form.
 
