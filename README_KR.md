@@ -11,9 +11,9 @@
 
 | 스쿼트 | 숄더프레스 |
 |:---:|:---:|
-| <img src="docs/assets/squat-counting.gif" width="400" alt="스쿼트"> | <img src="docs/assets/overhead-press.gif" width="400" alt="숄더프레스"> |
+| <img src="docs/assets/squat-counting.gif" width="380" alt="스쿼트"> | <img src="docs/assets/overhead-press.gif" width="380" alt="숄더프레스"> |
 | **사이드 레터럴 레이즈** | **사람 추적** |
-| <img src="docs/assets/lateral-raise.gif" width="400" alt="사이드 레터럴 레이즈"> | <img src="docs/assets/ptz-tracking.gif" width="400" alt="사람 추적"> |
+| <img src="docs/assets/lateral-raise.gif" width="380" alt="사이드 레터럴 레이즈"> | <img src="docs/assets/ptz-tracking.gif" width="380" alt="사람 추적"> |
 
 2027-01-01 로봇 웹 화면 녹화, 배속 없음. 영상 아래에서 종목을 고르고, 횟수를 초기화하고, 자동 추적과 직접 조작을 바꿉니다. 속도, 추론 시간, CPU 온도, 메모리도 바로 보입니다.
 

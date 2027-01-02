@@ -11,9 +11,9 @@ Pose estimation, motor control and the web app all run on the CPU of a single Ar
 
 | Squat | Overhead press |
 |:---:|:---:|
-| <img src="docs/assets/squat-counting.gif" width="400" alt="Squat"> | <img src="docs/assets/overhead-press.gif" width="400" alt="Overhead press"> |
+| <img src="docs/assets/squat-counting.gif" width="380" alt="Squat"> | <img src="docs/assets/overhead-press.gif" width="380" alt="Overhead press"> |
 | **Side lateral raise** | **Person tracking** |
-| <img src="docs/assets/lateral-raise.gif" width="400" alt="Side lateral raise"> | <img src="docs/assets/ptz-tracking.gif" width="400" alt="Person tracking"> |
+| <img src="docs/assets/lateral-raise.gif" width="380" alt="Side lateral raise"> | <img src="docs/assets/ptz-tracking.gif" width="380" alt="Person tracking"> |
 
 Recorded from the robot's web app on 2027-01-01, no speed-up. Below the video are the exercise picker, the reset button, auto/manual tracking, and live FPS, inference time, CPU temperature and memory.
 
